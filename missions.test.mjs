@@ -60,16 +60,16 @@ for(const [time,misses,stars] of [[10,0,3],[10,1,2],[99,0,2],[99,1,1]]){
 const store=(value=null)=>({value,getItem(){return this.value},setItem(_,v){this.value=v}})
 {
  const box=store(),p=new Progress(()=>box)
- assert.deepEqual([0,1,2,3].map(i=>p.status(i)),['open','locked','locked','none'])
+ assert.deepEqual([0,1,2,3].map(i=>p.status(i)),['open','open','open','none'])
  p.record({index:0,stars:0})
  assert.equal(box.value,null)
  p.record({index:0,stars:3});p.record({index:0,stars:1})
  const again=new Progress(()=>box)
  assert.deepEqual(again.stars,[3,0,0])
  assert.equal(again.status(1),levels[1].ready?'open':'soon')
- assert.equal(again.status(2),'locked')
+ assert.equal(again.status(2),'open')
 }
-// Two tabs keep the best of both, and a gap in the save unlocks nothing.
+// Two tabs keep the best of both, and levels can be won in any order.
 {
  const box=store(),one=new Progress(()=>box),two=new Progress(()=>box)
  one.record({index:0,stars:3});one.record({index:1,stars:3});two.record({index:0,stars:1})
@@ -77,7 +77,8 @@ const store=(value=null)=>({value,getItem(){return this.value},setItem(_,v){this
  two.record({index:2,stars:2})
  assert.deepEqual(new Progress(()=>box).stars,[3,3,2])
 }
-for(const bad of ['{"stars":[0,3,0]}','{"stars":{"0":1,"1":1}}'])assert.deepEqual(new Progress(()=>store(bad)).stars,[0,0,0])
+assert.deepEqual(new Progress(()=>store('{"stars":[0,3,0]}')).stars,[0,3,0])
+assert.deepEqual(new Progress(()=>store('{"stars":{"0":1,"1":1}}')).stars,[0,0,0])
 for(const bad of ['','{','null','7','{"stars":"333"}','{"stars":[9,-1,"3"]}'])assert.deepEqual(new Progress(()=>store(bad)).stars,[0,0,0])
 {
  const p=new Progress(()=>{throw new Error('denied')})

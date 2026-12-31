@@ -123,16 +123,15 @@ export class Progress {
   this.storage=storage
   this.stars=this.load()
  }
- // Levels are won in order, so nothing counts after the first gap.
+ // Every level is open from the start, so each result counts by itself.
  load(){
   let stars=[]
   try{stars=JSON.parse(this.storage().getItem(progressKey)).stars}catch{} // Storage can be disabled for local files.
-  let open=Array.isArray(stars)
-  return levels.map((_,i)=>(open&&=[1,2,3].includes(stars[i]))?stars[i]:0)
+  const valid=Array.isArray(stars)
+  return levels.map((_,i)=>valid&&[1,2,3].includes(stars[i])?stars[i]:0)
  }
  status(i){
   if(!levels[i])return 'none'
-  if(i&&!this.stars[i-1])return 'locked'
   return levels[i].ready?'open':'soon'
  }
  record(mission){

@@ -113,7 +113,7 @@ export function createHud({progress,start,restart,title}){
     const {card,mark}=cards[i],status=progress.status(i),won=progress.stars[i]
     card.disabled=status!=='open'
     card.dataset.status=status
-    mark.textContent=status==='locked'?'Win level '+i+' to unlock':status==='soon'?'Coming soon':won?stars(won):'Play'
+    mark.textContent=status==='soon'?'Coming soon':won?stars(won):'Play'
     if(won)mark.setAttribute('aria-label',won+' of 3 stars')
     else mark.removeAttribute('aria-label')
    })

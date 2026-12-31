@@ -293,14 +293,12 @@ if(record){
 }else{
  const kb=page.keyboard
  const until=async predicate=>page.waitForFunction(predicate)
- // Nothing rides behind the title, and a locked level stays shut.
+ // Nothing rides behind the title.
  await page.locator('#title').waitFor()
  assert.equal(await clear('#title button',{width,height}),4)
  await kb.press('w');await kb.press('p');await kb.press('r')
- await card(2).evaluate(el=>{el.disabled=false;el.click()})
  assert.equal(await page.locator('#title').isVisible(),true)
  assert.equal(await page.evaluate(()=>window.game.mission),null)
- await card(2).evaluate(el=>{el.disabled=true})
  await shot('title')
  await page.click('#free')
  assert.equal(await page.locator('#hud').isVisible(),false)
@@ -350,9 +348,10 @@ if(record){
 
  await kb.press('p');await page.click('#levelsButton')
  assert.equal(await card(1).isEnabled(),true)
- assert.equal(await card(2).isEnabled(),false)
- assert.equal(await card(3).isEnabled(),false)
- assert.match(await card(2).innerText(),/Win level 1 to unlock/)
+ // Every level is open before any has been won.
+ assert.equal(await card(2).isEnabled(),true)
+ assert.equal(await card(3).isEnabled(),true)
+ assert.match(await card(3).innerText(),/Play/)
  assert.equal(await saved(),null)
  // Arrow keys and Enter alone can start a level.
  await page.locator('#free').focus()
@@ -412,8 +411,8 @@ if(record){
  assert.match(await card(1).innerText(),/★★★/)
  assert.match(await card(2).innerText(),/Play/)
  assert.equal(await card(2).isEnabled(),true)
- assert.match(await card(3).innerText(),/Win level 2 to unlock/)
- assert.equal(await card(3).isEnabled(),false)
+ assert.match(await card(3).innerText(),/Play/)
+ assert.equal(await card(3).isEnabled(),true)
  // Level 2: rockets at the predicted spot, dives, bites and health.
  await card(2).click()
  await until(()=>window.game.mission?.state==='playing')

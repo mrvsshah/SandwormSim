@@ -19,7 +19,7 @@ The worm starts at rest. Accelerate to the speed you want, then release the key 
 
 ### Missions
 
-The title screen lists three levels. Winning one unlocks the next. Each awards up to three stars: one for winning, one for losing no health, and one for meeting the level's target. The browser remembers your best result when local storage is available.
+The title screen lists three levels. All three are open from the start. Each awards up to three stars: one for winning, one for losing no health, and one for meeting the level's target. The browser remembers your best result when local storage is available.
 
 1. **Spice Run**: Ram 4 harvesters before they drive off. The first heads straight away, the second crosses your path, and the last two split up. Each one gives you 20 seconds, and two escapes lose the level. Ram from the surface, because a diving or high-flying worm passes them by. The third star is for finishing within 30 seconds.
 2. **Hunted**: Bring down 3 ornithopters, one at a time, with 4 health. Each one holds station ahead of you. A red ring marks where its rocket will land: the place you will reach if you keep your speed and turn, so holding your course gets you hit. Dive when told and stay under until the blast. A hit costs 1 health and the ornithopter comes round for another run. Once you dodge its salvo, it swoops in low ahead of you. Keep your speed up and jump when told to bite it out of the air. The first one does not fire, the second fires once and the third twice. Six missed passes also lose the level. The third star is for catching every pass.

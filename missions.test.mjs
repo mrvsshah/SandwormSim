@@ -65,7 +65,7 @@ const store=(value=null)=>({value,getItem(){return this.value},setItem(_,v){this
  assert.equal(box.value,null)
  p.record({index:0,stars:3});p.record({index:0,stars:1})
  const again=new Progress(()=>box)
- assert.deepEqual(again.stars,[3,0,0,0,0])
+ assert.deepEqual(again.stars,[3,0,0,0,0,0])
  assert.equal(again.status(1),levels[1].ready?'open':'soon')
  assert.equal(again.status(2),'open')
 }
@@ -73,17 +73,17 @@ const store=(value=null)=>({value,getItem(){return this.value},setItem(_,v){this
 {
  const box=store(),one=new Progress(()=>box),two=new Progress(()=>box)
  one.record({index:0,stars:3});one.record({index:1,stars:3});two.record({index:0,stars:1})
- assert.deepEqual(new Progress(()=>box).stars,[3,3,0,0,0])
+ assert.deepEqual(new Progress(()=>box).stars,[3,3,0,0,0,0])
  two.record({index:2,stars:2})
- assert.deepEqual(new Progress(()=>box).stars,[3,3,2,0,0])
+ assert.deepEqual(new Progress(()=>box).stars,[3,3,2,0,0,0])
 }
-assert.deepEqual(new Progress(()=>store('{"stars":[0,3,0]}')).stars,[0,3,0,0,0])
-assert.deepEqual(new Progress(()=>store('{"stars":{"0":1,"1":1}}')).stars,[0,0,0,0,0])
-for(const bad of ['','{','null','7','{"stars":"333"}','{"stars":[9,-1,"3"]}'])assert.deepEqual(new Progress(()=>store(bad)).stars,[0,0,0,0,0])
+assert.deepEqual(new Progress(()=>store('{"stars":[0,3,0]}')).stars,[0,3,0,0,0,0])
+assert.deepEqual(new Progress(()=>store('{"stars":{"0":1,"1":1}}')).stars,[0,0,0,0,0,0])
+for(const bad of ['','{','null','7','{"stars":"333"}','{"stars":[9,-1,"3"]}'])assert.deepEqual(new Progress(()=>store(bad)).stars,[0,0,0,0,0,0])
 {
  const p=new Progress(()=>{throw new Error('denied')})
  p.record({index:0,stars:2})
- assert.deepEqual(p.stars,[2,0,0,0,0])
+ assert.deepEqual(p.stars,[2,0,0,0,0,0])
 }
 // The Old One may take longer to show how it was won.
 {
@@ -97,7 +97,7 @@ for(const bad of ['','{','null','7','{"stars":"333"}','{"stars":[9,-1,"3"]}'])as
  m.advance(3,new Ride(flat),{})
  assert.equal(m.done,true)
  p.record(m)
- assert.deepEqual(p.stars,[1,1,2,0,0])
+ assert.deepEqual(p.stars,[1,1,2,0,0,0])
 }
 // The last win opens nothing further.
 assert.equal(new Progress(()=>store()).status(levels.length),'none')

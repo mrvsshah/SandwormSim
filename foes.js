@@ -1,10 +1,11 @@
 import * as T from 'three'
 import {terrain} from './desert.js'
 import {warn,blastRadius,band,gripRadius} from './enemies.mjs'
+import {boltWarning,boltRadius,boltFlash} from './chaos.mjs'
 import {createHarvester} from './harvester.js'
 import {createThopter} from './thopter.js'
 import {createRival} from './rival.js'
-import {createRocket,createRing,createShadow,createBurst,createThumper,createPod} from './models.js'
+import {createRocket,createRing,createShadow,createBurst,createThumper,createPod,createBolt} from './models.js'
 
 // The shader raises the ground beyond 78 m into a hazy horizon. Repeat that
 // here so a distant foe stays on the sand it is drawn with.
@@ -201,9 +202,29 @@ export function createFoes(scene,kit){
  let next=0
  const burst=(x,z,scale,wreckage)=>bursts[next++%bursts.length].fire(x,terrain(x,z),z,scale,wreckage)
  const built=Object.fromEntries(Object.entries(stages).map(([id,build])=>[id,build({scene,kit,burst})]))
+ // The deep desert runs several levels at once, each drawn by its own stage.
+ const shown=new Set()
+ built.deep={reset(){shown.clear()},sample:{acts:[]},update(encounter,ride,dt){
+  const now=new Set(encounter.acts.map(act=>act.id))
+  for(const id of shown)if(!now.has(id))built[id].reset()
+  shown.clear()
+  for(const act of encounter.acts){
+   shown.add(act.id)
+   built[act.id].update(act.encounter,ride,dt)
+  }
+ }}
+ // What the desert does by itself: lightning, each stroke with a ring that
+ // closes as it comes, and the ring a patch of drum sand sends out.
+ const strokes=pool(scene,3,()=>({
+  ring:createRing(kit,{color:[.7,.8,1]}),count:createRing(kit,{color:[.95,.97,1]}),bolt:createBolt(kit)
+ }))
+ const thud=createRing(kit,{color:[.98,.86,.6]})
+ scene.add(thud.object)
+ const none={rival:{visible:false},foes:[]}
  function reset(){
   for(const stage of Object.values(built))stage.reset()
   for(const b of bursts)b.object.visible=false
+  strokes.reset();thud.object.visible=false
  }
  reset()
  return {reset,
@@ -213,10 +234,33 @@ export function createFoes(scene,kit){
   // the first real draw, which would stall the game when a level starts.
   warm(ride,draw){
    for(const stage of Object.values(built))stage.update(stage.sample,ride,.1)
+   strokes.update([{x:0,z:30,y:3,left:.5,seed:.5}],({ring,count,bolt},stroke)=>{
+    for(const part of [ring,count,bolt])part.object.visible=true
+    ring.update({x:0,z:30,radius:5,width:1,progress:1,alpha:1},.1);count.update({x:0,z:30,radius:3,width:1,progress:1,alpha:1},.1)
+    bolt.update({x:0,y:3,z:30,flash:1,seed:.5},.1)
+   })
+   thud.object.visible=true;thud.update({x:0,z:30,radius:9,width:2,progress:1,alpha:1},.1)
    for(const b of bursts){b.fire(0,3,30,1);b.update({ox:0,oz:0,time:0},.2)}
    draw();reset()
   },
-  event(mission,event){built[mission.level.id].event?.(event)},
+  event(mission,event){built[event.stage??mission.level.id].event?.(event)},
+  burst,
+  // Lightning and drum sand anywhere, and a wild worm where no level needs
+  // the rival's body.
+  world(chaos,ride,dt,free){
+   strokes.update(chaos?chaos.bolts:[],({ring,count,bolt},stroke)=>{
+    const x=stroke.x-ride.x,z=stroke.z-ride.z,coming=stroke.left>0
+    ring.object.visible=count.object.visible=coming
+    ring.update({x,z,radius:boltRadius,width:1.2,progress:1,alpha:.9},dt)
+    count.update({x,z,radius:Math.max(.4,boltRadius*stroke.left/boltWarning),width:.9,progress:1,alpha:.9},dt)
+    bolt.object.visible=!coming
+    bolt.update({x,y:stroke.y+swell(stroke.x,stroke.z,ride),z,flash:Math.max(0,1+stroke.left/boltFlash),seed:stroke.seed},dt)
+   })
+   const boom=chaos?.boom
+   thud.object.visible=!!boom
+   if(boom)thud.update({x:boom.x-ride.x,z:boom.z-ride.z,radius:4+34*boom.age,width:3,progress:1,alpha:.8*(1-boom.age/1.4)},dt)
+   if(free)built.rival.update(chaos?.wild.visible?{rival:chaos.wild,foes:[]}:none,ride,dt)
+  },
   // Draws the mission and returns the targets for the HUD, relative to the worm.
   update(mission,ride,dt){
    for(const b of bursts)if(b.object.visible)b.update({ox:ride.x,oz:ride.z,time:ride.time},dt)

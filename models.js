@@ -337,3 +337,32 @@ export function createPod(kit){
   grip.value=s.grip;age.value=s.time
  })
 }
+
+// A stroke of lightning: a jagged line from the sky to the sand, facing the
+// camera. flash runs from 1 as it lands to 0.
+export function createBolt(kit){
+ const m=model(kit),state={value:new T.Vector2()}
+ const mesh=m.add(new T.PlaneGeometry(1,1,1,24),{state},`
+  uniform vec2 state;
+  varying vec2 st;
+  void main(){
+   st=uv;
+   vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+   p=(modelMatrix*vec4(0.,0.,0.,1.)).xyz+right*position.x*14.+vec3(0.,uv.y*120.,0.);
+   ${project}
+  }`,`
+  uniform vec2 state;
+  varying vec2 st;
+  void main(){
+   float y=st.y*26.+state.y*40.;
+   float path=(noise(vec2(y,state.y*9.))-.5)*.5+(noise(vec2(y*3.7,3.))-.5)*.16;
+   float d=abs(st.x-.5-path*st.y*(1.-st.y)*4.-path*.25);
+   float core=exp(-d*130.)+.35*exp(-d*22.);
+   gl_FragColor=vec4(vec3(.86,.9,1.)*core*state.x*2.2,1.);
+  }`,2)
+ mesh.material.blending=T.AdditiveBlending
+ return m.finish(s=>{
+  m.object.position.set(s.x,s.y,s.z)
+  state.value.set(s.flash,s.seed)
+ })
+}

@@ -6,7 +6,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(x,b))
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 const mix=(a,b,t)=>a+(b-a)*t
 const damp=(a,b,k,dt)=>mix(a,b,1-Math.exp(-k*dt))
-export const maxSpeed=19,surgeSpeed=26
+export const maxSpeed=19,surgeSpeed=26,mireSpeed=4.5
 const gravity=15, perch=3.35, depth=-2.1
 // Smoothed contact footprint. The exponential mean favours high ground, so a
 // knife-edge crest becomes a round shoulder and never swallows the rider.
@@ -35,7 +35,8 @@ export class Ride {
   this.flying=this.wasRise=this.wasDive=false
   this.boostLeft=this.boost=0
   // surge is seconds of spice rush left. windX and windZ push the head, in m/s.
-  this.surge=this.windX=this.windZ=0
+  // mire is 1 in quicksand.
+  this.surge=this.windX=this.windZ=this.mire=0
   this.wake.fill(0)
   this.twist.fill(0)
   this.bank=0
@@ -163,6 +164,8 @@ export class Ride {
    else if(keys.gas&&this.speed<=maxSpeed)this.speed=Math.min(maxSpeed,this.speed+h*8)
    else if(hook.side&&!hook.abort&&this.speed<10)this.speed=Math.min(10,this.speed+h*10)
    else if(turn&&this.speed<6)this.speed=Math.min(6,this.speed+h*7)
+   // Quicksand holds a worm on the surface down to a crawl.
+   if(this.mire>0&&!this.airborne&&this.speed>mireSpeed)this.speed=Math.max(mireSpeed,this.speed-h*30*this.mire)
    // The rush wears off into the usual top speed.
    if(this.surge>0)this.surge=Math.max(0,this.surge-h)
    else if(this.speed>maxSpeed)this.speed=Math.max(maxSpeed,this.speed-h*5)

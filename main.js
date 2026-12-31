@@ -16,6 +16,8 @@ import {createHud} from './hud.js'
 import {Mission,Progress} from './missions.mjs'
 import {nightUniforms,nightShader} from './night.js'
 import {Storm,Blooms,darkness,orbAt} from './weather.mjs'
+import {Chaos,patchesNear} from './chaos.mjs'
+import {points} from './deep.mjs'
 
 const canvas=document.querySelector('canvas')
 const mobile=document.documentElement.classList.contains('touchscreen')
@@ -55,7 +57,10 @@ const uniforms={
  ...nightUniforms,
  res:{value:new T.Vector2(1,1)},drift:{value:1},
  // Spice blooms nearby: x and z from the worm, height and how much is left.
- blooms:{value:Array.from({length:8},()=>new T.Vector4())}
+ // The whole number of the last is the size: 0 a bloom, 1 a blow, 2 a small one.
+ blooms:{value:Array.from({length:8},()=>new T.Vector4())},
+ // Quicksand and drum sand nearby: x, z, 1 or 2 for the kind, and the radius.
+ marks:{value:Array.from({length:6},()=>new T.Vector4())}
 }
 const casters=new T.Scene()
 // Nothing in either scene has a transform of its own.
@@ -247,7 +252,7 @@ void main(){
  ${project}
 }`,common+shade+`
 varying float lightMask;
-uniform vec4 blooms[8];
+uniform vec4 blooms[8],marks[6];
 void main(){
  vec2 q=p.xz+origin;
  float dist=length(cameraPosition-p);
@@ -292,13 +297,26 @@ void main(){
   c+=storm*vec3(.2,.16,.105)*smoothstep(.28,.62,sheet)*(.35+.65*max(light,0.));
  }
  lampN=n;lampA=(base+vec3(.6,.47,.31))*(1.-.4*contact)*(.9+.2*speckle+.1*ripples*textureStrength);
+ // Quicksand lies smooth and dull, in slow rings. Drum sand is pale and
+ // tightly rippled. Neither stands out until the worm is nearly on it.
+ for(int i=0;i<6;i++){
+  vec4 mark=marks[i];
+  float d=length(p.xz-mark.xy);
+  if(mark.w<=0.||d>mark.w+3.)continue;
+  float inside=1.-smoothstep(mark.w*.6,mark.w+3.*speckle,d);
+  vec3 stain=mark.z<1.5?vec3(.8,.77,.74)*(1.-.1*sin(d*1.9-clock*1.3)):vec3(1.1,1.09,1.05)*(1.+.07*sin(d*5.5));
+  stain=mix(vec3(1.),stain,inside*.8);
+  c*=stain;lampA*=stain;
+ }
  // Spice stains the sand rust red and glows a little after dark.
  float spice=0.;
  for(int i=0;i<8;i++){
   vec4 bloom=blooms[i];
-  float d=length(p.xz-bloom.xy);
-  if(bloom.w>0.&&d<8.)spice=max(spice,bloom.w*(1.-smoothstep(2.4,6.4,d+1.6*speckle))*(.5+.5*noise(q*3.1)));
+  float left=fract(bloom.w)/.9,kind=floor(bloom.w),size=kind==1.?1.7:kind==2.?.6:1.;
+  float d=length(p.xz-bloom.xy)/size;
+  if(left>0.&&d<8.)spice=max(spice,left*(1.-smoothstep(2.4,6.4,d+1.6*speckle))*(.5+.5*noise(q*3.1))*(kind==1.?1.15+.25*sin(clock*5.):1.));
  }
+ spice=min(spice,1.);
  vec3 rust=vec3(1.22,.5,.2);
  c=mix(c,c*rust+vec3(.1,.02,0.),spice*.85);lampA=mix(lampA,lampA*rust,spice*.85);
  gl_FragColor=vec4(haze(c)+night*spice*vec3(.2,.07,.012),1.);
@@ -545,8 +563,10 @@ const beacons=new T.Mesh(columns,new T.ShaderMaterial({uniforms,vertexShader:com
  void main(){
   vec4 bloom=blooms[int(slot)];
   vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
-  p=vec3(bloom.x,bloom.z,bloom.y)+right*position.x*1.7+vec3(0.,position.y*17.,0.);
-  local=vec3(position.xy,bloom.w);v=vec3(0.,1.,0.);
+  p=vec3(bloom.x,bloom.z,bloom.y);
+  float kind=floor(bloom.w),size=kind==1.?1.6:kind==2.?.55:1.;
+  local=vec3(position.xy,fract(bloom.w)/.9*(kind==1.?1.3:1.));v=vec3(0.,1.,0.);
+  p+=(right*position.x*1.7+vec3(0.,position.y*17.,0.))*size;
   ${project}
  }`,fragmentShader:common+`
  varying vec3 local;
@@ -626,7 +646,7 @@ function play(active){
 }
 function reset(){
  sound.reset();ride.reset();choose(0);started=false;menu=false;jolt=0
- storm.reset();blooms.reset();showStorm()
+ storm.reset();blooms.reset();chaos.reset();showStorm()
  mission=level===null?null:new Mission(level,{terrain})
  foes.reset();hud.ride(mission);play(true)
  document.body.classList.remove('riding')
@@ -660,7 +680,7 @@ function react(event){
  foes.event(mission,event)
  if(cues[type])sound.shot(...cues[type])
  // Save at once, in case the player leaves before the results appear.
- if(type==='won')progress.record(mission)
+ if(type==='won'||(type==='lost'&&mission.level.endless))progress.record(mission)
  if(type==='score')jolt=.7
  if(type==='hurt')jolt=1
  if(type==='score'||type==='miss'||type==='hurt')hud.flash(type)
@@ -718,23 +738,54 @@ function toggleStorm(){
  storm.toggle(ride.heading);showStorm();dirty=true
 }
 $('#storm').onclick=toggleStorm
-// Spice blooms lie about a free ride. Each gives a rush of speed.
-const blooms=new Blooms()
+// Spice blooms lie about a free ride and the deep desert. Each gives a rush
+// of speed. A blow throws the worm into the air as well.
+const blooms=new Blooms(),chaos=new Chaos({terrain})
+// Where the desert does as it likes: no goals, or the endless level.
+const roaming=()=>!mission||!!mission.level.endless
+const glare=$('#glare')
 function gather(){
- if(!blooms.gather(ride))return
+ const bloom=blooms.gather(ride)
+ if(!bloom)return
  ride.surge=rush
+ if(mission)mission.encounter.points+=points.spice
  sound.shot('call',.5,1.5);sound.shot('launch',.5,1.3)
+ if(!bloom.blow)return
+ if(!ride.flying)ride.launch(15)
+ jolt=1
+ foes.burst(bloom.x,bloom.z,2.2,false)
+ sound.shot('impact',1,.5);sound.shot('launch',.9,.6)
+}
+// Sound, sand and a shake for what the desert has just done.
+const shakes={
+ bolt:e=>{
+  sound.shot('impact',e.hit?1.2:.7,1.7);sound.shot('launch',.6,.45)
+  foes.burst(e.x,e.z,1.1,false)
+  if(e.hit)jolt=1
+  if(!calm.matches)glare.animate([{opacity:e.hit?.75:.4},{opacity:0}],{duration:320,easing:'ease-out'})
+ },
+ mire:()=>sound.shot('dive',.7,.6),
+ boom:e=>{sound.shot('impact',1.1,.34);foes.burst(e.x,e.z,1.6,false);jolt=Math.max(jolt,.6)},
+ breach:e=>{sound.shot('call',1,.62);sound.shot('dive',.8,.6);foes.burst(e.x,e.z,1.8,false)},
+ bite:e=>{sound.shot('impact',1.2,.5);foes.burst(e.x,e.z,1.5,false);jolt=1}
 }
 function placeBlooms(){
- const near=mission?[]:blooms.near(ride.x,ride.z)
+ const wild=roaming()
+ const near=wild?blooms.near(ride.x,ride.z):[]
  uniforms.blooms.value.forEach((slot,i)=>{
   const bloom=near[i]
   if(!bloom)return slot.set(0,0,0,0)
   // A gathered one scatters over a second.
   const left=bloom.taken===undefined?1:Math.max(0,1-(ride.time-bloom.taken)/1.1)
-  slot.set(bloom.x-ride.x,bloom.z-ride.z,terrain(bloom.x,bloom.z),left)
+  slot.set(bloom.x-ride.x,bloom.z-ride.z,terrain(bloom.x,bloom.z),(bloom.blow?1:bloom.small?2:0)+.9*left)
  })
- beacons.visible=!mission
+ beacons.visible=wild
+ const patches=wild?patchesNear(ride.x,ride.z):[]
+ uniforms.marks.value.forEach((slot,i)=>{
+  const patch=patches[i]
+  if(patch)slot.set(patch.x-ride.x,patch.z-ride.z,patch.kind==='sink'?1:2,patch.radius)
+  else slot.set(0,0,0,0)
+ })
 }
 // The torch sits on the rider's forehead and points where the worm is
 // heading, a little below level. The head follows with a slight lag.
@@ -906,6 +957,7 @@ function draw(dt){
  cameraRig.update(cam,ride,profile,mode,orbit,zoom,dt)
  const targets=foes.update(mission,ride,playing?dt:0)
  placeBlooms();showStorm()
+ foes.world(roaming()?chaos:null,ride,playing?dt:0,!mission)
  uniforms.storm.value=storm.strength*(.8+.2*storm.gust)
  uniforms.wind.value.set(Math.sin(storm.angle),Math.cos(storm.angle))
  gusts.visible=storm.strength>0
@@ -924,12 +976,12 @@ function draw(dt){
  const speed=Math.round(ride.speed*3.6)
  show('speed',String(speed).padStart(2,'0'))
  show('meter','scaleX('+Math.min(1,ride.speed/maxSpeed)+')')
- show('spice',mission||!blooms.count?'':'Spice '+blooms.count)
+ show('spice',!roaming()||!blooms.count?'':'Spice '+blooms.count)
  show('distance',ride.distance<1000?Math.floor(ride.distance)+' m':(ride.distance/1000).toFixed(2)+' km')
  const deg=(Math.round(-ride.heading*180/Math.PI)%360+360)%360
  show('heading',['N','NE','E','SE','S','SW','W','NW'][Math.round(deg/45)%8]+'  '+String(deg).padStart(3,'0')+'°')
  show('dial','rotate('+ride.heading+'rad)')
- show('state',ride.surge>0&&!ride.hook.side?'Spice rush':storm.strength>.5&&!speed?'Sandstorm':ride.hook.side?(ride.hook.side>0?'Hook left':'Hook right'):ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest')
+ show('state',ride.mire&&speed<20?'Quicksand':ride.surge>0&&!ride.hook.side?'Spice rush':storm.strength>.5&&!speed?'Sandstorm':ride.hook.side?(ride.hook.side>0?'Hook left':'Hook right'):ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest')
 }
 // Nothing can be drawn until the browser restores a lost context.
 let lost=false
@@ -946,7 +998,8 @@ renderer.setAnimationLoop(now=>{
  const dt=Math.max(0,Math.min(.08,(now-last)/1000));last=now
  if(playing&&dt>0){
   // Only a free ride under way has storms of its own.
-  storm.step(dt,ride.heading,!mission&&started)
+  const wild=roaming()
+  storm.step(dt,ride.heading,wild&&(started||!!mission))
   ;[ride.windX,ride.windZ]=storm.push
   if(mission){
    mission.advance(dt,ride,input())
@@ -955,10 +1008,13 @@ renderer.setAnimationLoop(now=>{
    if(mission.done){
     leave();hud.results(mission)
    }
-  }else{
-   ride.advance(dt,input())
+  }else ride.advance(dt,input())
+  if(wild){
    gather()
-  }
+   // Wild worms keep to a free ride. The deep desert has a rival of its own.
+   chaos.step(dt,ride,mission,storm.strength,!mission&&started)
+   for(const event of chaos.drain())shakes[event.type]?.(event)
+  }else ride.mire=0
   sound.update(ride,mode)
   if(!pointers.size&&ride.speed>0)orbit=T.MathUtils.damp(orbit,0,3.6,dt)
  }
@@ -966,4 +1022,4 @@ renderer.setAnimationLoop(now=>{
 })
 title()
 // The browser tests define this before the page loads. Nothing else does.
-window.duneTest?.({ride,storm,blooms,get mission(){return mission}})
+window.duneTest?.({ride,storm,blooms,chaos,patchesNear,get mission(){return mission}})

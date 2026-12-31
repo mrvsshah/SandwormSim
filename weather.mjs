@@ -68,17 +68,19 @@ export class Storm {
 
 // Spice blooms: one patch at most in every cell of a grid over the desert,
 // always in the same place. A worm on the surface gathers the one it crosses.
-export const bloomCell=84,bloomRadius=5.5,bloomReach=2
+// About one in four is a spice blow, which goes off as the worm comes near,
+// throws it into the air and scatters smaller blooms around.
+export const bloomCell=84,bloomRadius=5.5,bloomReach=2,blowRadius=10,looseLife=30
 const fract=x=>x-Math.floor(x)
 const chance=(i,j,k)=>fract(Math.sin(i*127.1+j*311.7+k*74.7)*43758.5453)
 export class Blooms {
  constructor(){this.reset()}
- reset(){this.taken=new Map();this.count=0}
+ reset(){this.taken=new Map();this.count=0;this.loose=[]}
  at(i,j){
   // None beside the start, and none in three cells out of ten.
   if((!i&&!j)||chance(i,j,0)<.3)return null
   const key=i+','+j
-  return {key,x:(i+.15+.7*chance(i,j,1))*bloomCell,z:(j+.15+.7*chance(i,j,2))*bloomCell,taken:this.taken.get(key)}
+  return {key,blow:chance(i,j,3)<.27,x:(i+.15+.7*chance(i,j,1))*bloomCell,z:(j+.15+.7*chance(i,j,2))*bloomCell,taken:this.taken.get(key)}
  }
  // Those around a place, nearest first. taken is when one was gathered.
  near(x,z){
@@ -87,15 +89,22 @@ export class Blooms {
    const bloom=this.at(i+a,j+b)
    if(bloom)found.push(bloom)
   }
+  for(const bloom of this.loose)found.push({...bloom,taken:this.taken.get(bloom.key)})
   const far=b=>(b.x-x)**2+(b.z-z)**2
   return found.sort((a,b)=>far(a)-far(b))
  }
- // The bloom under the head of the worm, once.
+ // The bloom under the head of the worm, once. A blow goes off from further
+ // away and leaves five small blooms in a ring, for a while.
  gather(ride){
+  this.loose=this.loose.filter(bloom=>ride.time<bloom.until)
   if(ride.charge>.5||ride.height>4.5)return null
-  const bloom=this.near(ride.x,ride.z)[0]
-  if(!bloom||bloom.taken!==undefined||Math.hypot(bloom.x-ride.x,bloom.z-ride.z)>bloomRadius)return null
+  const bloom=this.near(ride.x,ride.z).find(bloom=>bloom.taken===undefined&&Math.hypot(bloom.x-ride.x,bloom.z-ride.z)<(bloom.blow?blowRadius:bloomRadius))
+  if(!bloom)return null
   this.taken.set(bloom.key,ride.time);this.count++
+  if(bloom.blow)for(let i=0;i<5;i++){
+   const a=ride.heading+(i-2)*.5,far=38+6*(i%2)
+   this.loose.push({key:bloom.key+'/'+i,small:true,x:bloom.x+far*Math.sin(a),z:bloom.z+far*Math.cos(a),until:ride.time+looseLife})
+  }
   return bloom
  }
 }

@@ -1,6 +1,7 @@
 // Rows store past world-space spine positions. Once ejected, the sand
 // travels independently of the rider's subsequent steering or braking.
 import * as T from 'three'
+import {nightUniforms,nightShader} from './night.js'
 const LOOP=240,N=81,ROWS=52,STEP=.125
 const shared=`
 precision highp int;
@@ -31,10 +32,13 @@ vec4 spine(float s,float age){
 }
 float radius(float s){return mix(3.1,2.4,clamp(s/30.,0.,1.));}
 float dune(vec2 p){return texture2D(ground,(p+origin+.25)/256.).r;}
+${nightShader}
 vec3 haze(vec3 c,vec3 p){
  vec3 d=p-cameraPosition;float dist=length(d);
- float l=max(0.,dot(d/dist,sun));
- return mix(c,vec3(.895,.818,.688)+vec3(.2,.15,.08)*pow(l,9.),1.-exp(-pow(dist*.009,1.65)));
+ float l=max(0.,dot(d/dist,sun)),veil=1.-exp(-pow(dist*.009,1.65));
+ vec3 day=mix(c,vec3(.895,.818,.688)+vec3(.2,.15,.08)*pow(l,9.),veil);
+ if(night<=0.)return day;
+ return mix(day,nightHaze(c,p,vec3(0.),vec3(-1.),nightAir,veil),night);
 }
 // 1 in sunlight, lower where the body stands between p and the sun
 float sunlit(vec3 p){
@@ -339,7 +343,8 @@ export function createSplash(scene,field,renderer,mobile=false){
   origin:{value:new T.Vector2()},velocity:{value:new T.Vector2()},clock:{value:0},rowPhase:{value:0},res:{value:new T.Vector2(1920,1080)},
   sun:{value:new T.Vector3(-.84,.45,-.46).normalize()},
   hookTrail:{value:new T.Vector3()},
-  body:{value:body},ground:{value:field},cloud:{value:cloudTexture(rand)}
+  body:{value:body},ground:{value:field},cloud:{value:cloudTexture(rand)},
+  ...nightUniforms
  }
  const viewport=new T.Vector4()
  if(renderer)renderer.getDrawingBufferSize(uniforms.res.value)

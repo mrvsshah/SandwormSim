@@ -59,6 +59,8 @@ On Android, the game fills the screen when you first lift your thumbs off the co
 | R | Restart the ride or level |
 | Arrows and Enter | Choose from a menu |
 | M or speaker button | Mute or restore sound |
+| N or moon button | Switch between day and night |
+| T or torch button | Head torch, at night |
 
 [![Side view of the worm jumping over a ridge and diving back into the sand](docs/ride.webp)][demo]
 

@@ -12,6 +12,7 @@ import { createSplash } from './splash.js'
 import {createFoes} from './foes.js'
 import {createHud} from './hud.js'
 import {Mission,Progress} from './missions.mjs'
+import {nightUniforms,nightShader} from './night.js'
 
 const canvas=document.querySelector('canvas')
 const mobile=document.documentElement.classList.contains('touchscreen')
@@ -47,7 +48,8 @@ const profile=new Float32Array(112*4)
 const uniforms={
  field:{value:field},origin:{value:new T.Vector2()},turn:{value:0},impact:{value:0},lift:{value:0},clock:{value:0},heights:{value:profile},sun:{value:sun},
  occlusion:{value:depth.depthTexture},
- lightVP:{value:new T.Matrix4().multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)}
+ lightVP:{value:new T.Matrix4().multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)},
+ ...nightUniforms
 }
 const casters=new T.Scene()
 // Nothing in either scene has a transform of its own.
@@ -127,18 +129,28 @@ mat2 bankAt(float s){
  float a=mix(heights[int(u)].w,heights[int(u)+1].w,fract(u));
  return mat2(cos(a),-sin(a),sin(a),cos(a));
 }
-vec3 sky(vec3 d){
+vec3 skyDay(vec3 d){
  float l=max(0.,dot(d,sun));
  vec3 c=mix(vec3(.925,.836,.712),vec3(.494,.533,.544),1.-exp(-max(d.y,0.)*3.6));
  return c+vec3(.105,.098,.075)*pow(l,6.)+vec3(.19,.164,.092)*pow(l,220.);
 }
+${nightShader}
+vec3 sky(vec3 d){
+ return night>0.?mix(skyDay(d),skyNight(d),night):skyDay(d);
+}
+// A shader can set the normal and the unlit colour of its surface before it
+// calls haze(), for the torch to light.
+vec3 lampN=vec3(0.),lampA=vec3(-1.);
 vec3 haze(vec3 c){
  vec3 d=p-cameraPosition;
  float r=length(d);
  float sunward=max(0.,dot(d/r,sun));
  float scattering=1.-exp(-pow(r*.0075,1.53));
- vec3 air=mix(vec3(.755,.662,.536),sky(d/r),smoothstep(75.,178.,r));
- return mix(c,air,min(1.,scattering*(1.+.28*sunward)+.07*smoothstep(155.,193.,r)));
+ float far=smoothstep(75.,178.,r);
+ float veil=min(1.,scattering*(1.+.28*sunward)+.07*smoothstep(155.,193.,r));
+ vec3 day=mix(c,mix(vec3(.755,.662,.536),skyDay(d/r),far),veil);
+ if(night<=0.)return day;
+ return mix(day,nightHaze(c,p,lampN,lampA,mix(nightAir,skyNight(d/r),far),veil),night);
 }
 `
 const shade=`
@@ -160,7 +172,15 @@ add(()=>({whole:new T.SphereGeometry(295,48,32)}),common+`void main(){p=position
  vec3 d=normalize(p-cameraPosition);
  vec2 u=d.xz/max(.035,d.y)*vec2(1.8,5.);
  float wisps=noise(u)*.5+noise(u*2.1)*.3+noise(u*5.)*.2;
- gl_FragColor=vec4(sky(d)+smoothstep(.45,.85,wisps)*smoothstep(.01,.24,d.y)*.024,1.);
+ vec3 c=sky(d)+smoothstep(.45,.85,wisps)*smoothstep(.01,.24,d.y)*.024*(1.-.8*night);
+ if(night>0.){
+  vec3 g=d*90.,cell=floor(g),f=fract(g)-.5;
+  float seed=hash(cell.xy+cell.z*17.31);
+  float star=step(.955,seed)*(1.-smoothstep(.0,.34,length(f)))*(.35+.65*fract(seed*91.7));
+  star*=.8+.2*sin(clock*3.+seed*600.);
+  c+=night*(star*smoothstep(.02,.3,d.y)*vec3(.8,.86,1.)+torchBeam(p));
+ }
+ gl_FragColor=vec4(c,1.);
 }`,false,mobile?1:0) // Without multisampling, shade only the sky that shows.
 
 // Dense mesh nearby and progressively larger cells towards the horizon.
@@ -255,6 +275,7 @@ void main(){
  c+=.018*speckle+.013*ripples*textureStrength;
  c*=1.-.5*contact;
  c+=.029*(grit-.5)+.086*step(.997,grit)*max(light,0.)*mask;
+ lampN=n;lampA=(base+vec3(.6,.47,.31))*(1.-.4*contact)*(.9+.2*speckle+.1*ripples*textureStrength);
  gl_FragColor=vec4(haze(c),1.);
 }`)
 
@@ -324,6 +345,7 @@ function addWorm(rows,cols,count,type,offset){
    float light=facing>0.?facing*visibility(n):0.;
    vec3 c=mix(vec3(.239,.181,.136),vec3(.668,.553,.427),smoothstep(.1,.9,mottling));
    c*=mix(1.,.64+.36*fold,smoothstep(.0,1.2,local.z));
+   lampN=n;lampA=c*1.25;
    c*=.46+.16*n.y+.84*light+.09*max(0.,dot(n,vec3(.73,.45,.5)));
    c+=vec3(.38,.25,.137)*pow(1.-max(0.,dot(n,eye)),3.)*(.13+light);
    float caught=smoothstep(.3,.85,n.y)*smoothstep(.19,.72,mottling);
@@ -331,7 +353,8 @@ function addWorm(rows,cols,count,type,offset){
    c+=.071*(fine-.5)+.049*(scale-.5);
    c*=.78+.22*smoothstep(.19,.55,scale);
    if(${type}==1)c*=exp(-max(0.,local.z-.28)*1.46);
-   if(${type}==2)c=vec3(.94,.718,.46)*(.38+max(0.,dot(n,sun))*.63)*(.64+mottling)*exp(-local.z*.65);
+   if(${type}==1)lampA*=exp(-max(0.,local.z-.28)*1.46);
+   if(${type}==2){lampA=vec3(.94,.718,.46)*(.64+mottling)*exp(-local.z*.65);c=lampA*(.38+max(0.,dot(n,sun))*.63);}
    c*=.6+.4*smoothstep(-.7,1.6,p.y-texture2D(field,(origin+p.xz+.25)/256.).r);
    gl_FragColor=vec4(haze(c),1.);
   }`,type!==2)
@@ -371,7 +394,7 @@ function buildRider(){
  g.setAttribute('joint',new T.BufferAttribute(rig.ids,1))
  return {whole:g}
 }
-add(buildRider,common+`
+const riderVertex=common+`
  attribute vec4 tint;
  attribute float joint;
  uniform mat4 pose[17];
@@ -380,6 +403,9 @@ add(buildRider,common+`
  varying vec3 local;
  void main(){
   albedo=vec4(tint.rgb/255.,tint.w);local=position;
+  // The glow of the torch is a square that rides on the forehead. Its
+  // corners are in the normal.
+  if(tint.w==3.)local=normal;
   vec3 q=position;
   float s=2.15;
   float heave=.5+.5*sin(4.*clock+.36*sin(7.*clock));
@@ -437,7 +463,13 @@ add(buildRider,common+`
   }
   v.xz=yaw*v.xz;
   ${project}
- }`,common+shade+`
+  if(tint.w==3.){
+   vec4 seen=viewMatrix*vec4(p,1.);
+   seen.xy+=normal.xy*.62;seen.z+=.1;
+   gl_Position=projectionMatrix*seen;
+  }
+ }`
+add(buildRider,riderVertex,common+shade+`
  varying vec4 albedo;
  varying vec3 local;
  void main(){
@@ -451,8 +483,31 @@ add(buildRider,common+`
   vec3 c=albedo.rgb*(.56+.18*n.y+diffuse*1.12+.18*noise(local.xy*165.)+.18*max(0.,dot(n,vec3(.46,.3,.78))));
   if(albedo.a>.5 && albedo.a<1.5)c+=albedo.rgb*vec3(.35,.283,.193);
   c+=vec3(1.,.76,.51)*(spec*(albedo.a==2.?.76:.115)+.24*pow(1.-max(dot(eye,n),0.),4.)*(.2+vis));
+  lampN=n;lampA=albedo.rgb;
   gl_FragColor=vec4(haze(c),1.);
  }`,true)
+// One square for the glow, drawn with the rider's own vertex shader so that
+// it follows the head through every lean and hook turn.
+const lampAt=[.005,1.39,-.01]
+const glow=new T.BufferGeometry()
+glow.setAttribute('position',new T.BufferAttribute(new Float32Array([...lampAt,...lampAt,...lampAt,...lampAt]),3))
+glow.setAttribute('normal',new T.BufferAttribute(new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0]),3))
+glow.setAttribute('tint',new T.BufferAttribute(new Uint8Array([0,0,0,3,0,0,0,3,0,0,0,3,0,0,0,3]),4))
+glow.setAttribute('joint',new T.BufferAttribute(new Uint8Array(4).fill(16),1))
+glow.setIndex([0,1,2,0,2,3])
+const lamp=new T.Mesh(glow,new T.ShaderMaterial({uniforms,vertexShader:riderVertex,fragmentShader:`
+ uniform float night,torch;
+ uniform vec3 torchAt,torchAim;
+ varying vec3 local;
+ void main(){
+  float d=dot(local.xy,local.xy);
+  // Dim from behind, where the head hides the lens.
+  float facing=.08+.92*smoothstep(-.8,.1,dot(normalize(cameraPosition-torchAt),torchAim));
+  float a=night*torch*facing*(exp(-d*70.)*1.8+exp(-d*8.)*.4)*(1.-smoothstep(.6,1.,d));
+  gl_FragColor=vec4(vec3(1.,.92,.76)*a,1.);
+ }`,transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+lamp.frustumCulled=false;lamp.renderOrder=9;lamp.visible=false
+scene.add(lamp)
 
 renderer.setRenderTarget(null)
 const updateSplash=createSplash(scene,field,renderer,mobile)
@@ -548,6 +603,59 @@ function begin(){
  sound.unlock()
  if(!started){started=true;document.body.classList.add('riding')}
 }
+// Night is remembered. The torch only works in the dark and starts switched off.
+const nightKey='crossing.night.v1'
+let dark=false,torchOn=false
+try{dark=localStorage.getItem(nightKey)==='1'}catch{} // Storage can be disabled for local files.
+function showNight(){
+ const night=$('#night'),torch=$('#torch')
+ night.setAttribute('aria-pressed',String(dark))
+ night.title=dark?'Day (N)':'Night (N)'
+ night.setAttribute('aria-label',night.title)
+ torch.hidden=!dark
+ torch.setAttribute('aria-pressed',String(torchOn))
+ torch.title=torchOn?'Head torch off (T)':'Head torch on (T)'
+ torch.setAttribute('aria-label',torch.title)
+ dirty=true
+}
+function setNight(on){
+ dark=on;if(!on)torchOn=false
+ try{localStorage.setItem(nightKey,dark?'1':'0')}catch{}
+ showNight()
+}
+function setTorch(on){
+ if(!dark)return
+ torchOn=on;showNight()
+}
+$('#night').onclick=()=>setNight(!dark)
+$('#torch').onclick=()=>setTorch(!torchOn)
+showNight()
+// The torch sits on the rider's forehead and points where the worm is
+// heading, a little below level. The head follows with a slight lag.
+const ahead=new T.Vector3(),across=new T.Vector3(),above=new T.Vector3(),aim=new T.Vector3(),upward=new T.Vector3(0,1,0)
+let lit=performance.now()
+function lightTorch(){
+ const now=performance.now(),dt=Math.min(.1,(now-lit)/1000)
+ lit=now
+ const {night,torch,torchAt,torchAim}=uniforms
+ const fade=(uniform,goal,seconds)=>{
+  const step=dt/seconds,next=goal>uniform.value?Math.min(goal,uniform.value+step):Math.max(goal,uniform.value-step)
+  if(next!==uniform.value)dirty=true
+  uniform.value=next
+ }
+ // Start in the chosen light rather than fading on the first frame.
+ if(loading)night.value=+dark
+ fade(night,+dark,1.4);fade(torch,+(dark&&torchOn),.16)
+ lamp.visible=night.value*torch.value>0
+ if(!night.value)return
+ ahead.set(profile[4]-profile[36],profile[5]-profile[37],profile[6]-profile[38]).normalize()
+ across.crossVectors(ahead,upward).normalize()
+ above.crossVectors(across,ahead)
+ torchAt.value.set(profile[20]*.7+profile[24]*.3,profile[21]*.7+profile[25]*.3,profile[22]*.7+profile[26]*.3).addScaledVector(above,4.36).addScaledVector(ahead,.5)
+ aim.copy(ahead);aim.y-=.13;aim.normalize()
+ if(loading||!torch.value)torchAim.value.copy(aim)
+ else torchAim.value.lerp(aim,1-Math.exp(-9*dt)).normalize()
+}
 buttons.forEach((b,i)=>b.onclick=()=>choose(i))
 $('#view').onclick=()=>choose((mode+1)%views.length)
 pause.onclick=()=>{if(!menu)play(!playing)}
@@ -567,6 +675,8 @@ window.addEventListener('keydown',e=>{
   pendingHook=e.code==='KeyQ'?1:-1;begin();return
  }
  if(e.code==='KeyM'&&!e.repeat){sound.toggle();return}
+ if(e.code==='KeyN'&&!e.repeat){setNight(!dark);return}
+ if(e.code==='KeyT'&&!e.repeat){setTorch(!torchOn);return}
  if(e.target.matches('input[type=range]')&&!playing&&e.code.startsWith('Arrow'))return
  if(e.code in bindings){
   if(!playing&&e.target.matches('button'))return
@@ -673,7 +783,7 @@ function draw(dt){
  rig.update(ride.hook,ride.bank)
  uniforms.hookWeight.value=ride.hook.weight
  uniforms.hookSide.value=-ride.hook.side
- fillSpine(ride,profile);boundWorm()
+ fillSpine(ride,profile);boundWorm();lightTorch()
  uniforms.origin.value.set(ride.x,ride.z)
  uniforms.turn.value=ride.steer;uniforms.impact.value=ride.impact||0;uniforms.lift.value=ride.lift;uniforms.clock.value=ride.time
  updateSplash(ride,profile)

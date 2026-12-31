@@ -4,7 +4,7 @@ import {warn,blastRadius,band} from './enemies.mjs'
 import {createHarvester} from './harvester.js'
 import {createThopter} from './thopter.js'
 import {createRival} from './rival.js'
-import {createRocket,createRing,createShadow,createBurst} from './models.js'
+import {createRocket,createRing,createShadow,createBurst,createThumper} from './models.js'
 
 // The shader raises the ground beyond 78 m into a hazy horizon. Repeat that
 // here so a distant foe stays on the sand it is drawn with.
@@ -152,8 +152,25 @@ function rivalStage({scene,kit,burst}){
   })
  }}
 }
+function thumperStage({scene,kit,burst}){
+ // The one calling and the one before it, still sinking. Each blow sends a
+ // ring out over the sand.
+ const thumpers=pool(scene,2,()=>({body:createThumper(kit),ring:createRing(kit,{color:[1,.66,.26]})}))
+ const dust={rise:1,score:1.3,miss:.8,thump:.42}
+ const sample={foes:[still({kind:'thumper',beat:.5,buried:0,spent:0})]}
+ return {reset:thumpers.reset,sample,event({type,x,z}){
+  if(dust[type])burst(x,z,dust[type],type==='score')
+ },update(encounter,ride,dt){
+  thumpers.update(encounter.foes,({body,ring},foe)=>{
+   const x=foe.x-ride.x,z=foe.z-ride.z
+   body.object.visible=ring.object.visible=true
+   body.update({x,y:foe.y+swell(foe.x,foe.z,ride),z,heading:foe.heading,beat:foe.beat,buried:foe.buried,spent:foe.spent},dt)
+   ring.update({x,z,radius:1.5+15*foe.beat,width:1.5,progress:1,alpha:.8*(1-foe.beat)*(1-foe.buried)*(1-foe.spent)},dt)
+  })
+ }}
+}
 // One entry per level, by level id.
-const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage}
+const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage,thumper:thumperStage}
 
 export function createFoes(scene,kit){
  const bursts=Array.from({length:6},()=>createBurst(kit))

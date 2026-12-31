@@ -1,4 +1,4 @@
-import {SpiceRun,Hunted,OldOne} from './enemies.mjs'
+import {SpiceRun,Hunted,OldOne,Thumpers} from './enemies.mjs'
 // Level data, the mission state machine and saved progress. No DOM, no Three.js.
 //
 // ready: false shows a level as coming soon and refuses to start it.
@@ -33,6 +33,15 @@ export const levels=[
   won:'The desert has one master',outro:4.8,
   flawless:'No damage taken',
   par:{name:'Won in 4 crossings',met:m=>m.encounter.count<=4}
+ },
+ {
+  id:'thumper',name:'Thumper Line',ready:true,encounter:Thumpers,
+  brief:'Reach 6 thumpers before they fall silent.',
+  task:'Reach the thumpers',goal:6,
+  health:2,healthName:'Misses left',
+  won:'The worm answers every call',
+  flawless:'No thumper fell silent',
+  par:{name:'Finished within 55 seconds',met:m=>m.time<=55}
  }
 ]
 const intro=2.5,outro=2.4,immunity=1.5

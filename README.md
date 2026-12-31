@@ -17,13 +17,24 @@ To play offline, open [index.html](index.html) on GitHub and select **Download r
 
 The worm starts at rest. Accelerate to the speed you want, then release the key to cruise. The desert has no boundaries, and a free ride has no objectives.
 
+### Spice blooms
+
+Rust-red patches of spice lie scattered over a free ride, each under a shimmer you can see from a distance. Cross one on the surface to gather it. It gives a few seconds of spice rush, faster than the worm can otherwise go, and adds to the spice count beside the compass.
+
+### Weather and light
+
+Sandstorms roll over a free ride by themselves every couple of minutes. One cuts how far you can see and pushes the worm sideways. Dive to get out of the wind, and expect a harder shove in the air. Press **B** to call a storm or send it away, in a level too.
+
+Press **N** to switch between daylight, night, and a cycle in which the sun sets and the moon rises as you ride. A full day takes about two and a half minutes of riding. Away from plain daylight, **T** lights the rider's head torch.
+
 ### Missions
 
-The title screen lists three levels. All three are open from the start. Each awards up to three stars: one for winning, one for losing no health, and one for meeting the level's target. The browser remembers your best result when local storage is available.
+The title screen lists four levels. All of them are open from the start. Each awards up to three stars: one for winning, one for losing no health, and one for meeting the level's target. The browser remembers your best result when local storage is available.
 
 1. **Spice Run**: Ram 4 harvesters before they drive off. The first heads straight away, the second crosses your path, and the last two split up. Each one gives you 20 seconds, and two escapes lose the level. Ram from the surface, because a diving or high-flying worm passes them by. The third star is for finishing within 30 seconds.
 2. **Hunted**: Bring down 3 ornithopters, one at a time, with 4 health. Each one holds station ahead of you. A red ring marks where its rocket will land: the place you will reach if you keep your speed and turn, so holding your course gets you hit. Dive when told and stay under until the blast. A hit costs 1 health and the ornithopter comes round for another run. Once you dodge its salvo, it swoops in low ahead of you. Keep your speed up and jump when told to bite it out of the air. The first one does not fire, the second fires once and the third twice. Six missed passes also lose the level. The third star is for catching every pass.
 3. **The Old One**: Wound a rival worm 3 times, with 4 health. It shows itself once, then stalks you as a moving ridge of sand and surfaces across your path. Ram the pale band on its flank and stay clear of the mouth, which costs 1 health. On the first crossing, ride straight on. On the second it comes early, so brake or steer behind the mouth. From the third it sends a shockwave over the sand first: jump it, land and strike. Diving keeps you clear of the body, but not of the shockwave, and cannot wound it. The rival only comes while you keep your speed up, and gets away after 8 crossings. The third star is for winning within 4 crossings.
+4. **Thumper Line**: Reach 6 thumpers, one at a time, before each falls silent. The line turns left and right across the dunes, and a longer leg gives you more time. Take each one from the surface, because a diving or high-flying worm passes it by. Two silent thumpers lose the level. The third star is for finishing within 55 seconds.
 
 A diamond marks each target, even behind a dune, and a countdown marks each rocket's landing spot. When the target leaves the screen, an arrow at the edge shows which way to turn. Pausing freezes the mission. **Restart** starts the current level again, and **Levels** in the pause menu returns to the title screen.
 
@@ -59,7 +70,8 @@ On Android, the game fills the screen when you first lift your thumbs off the co
 | R | Restart the ride or level |
 | Arrows and Enter | Choose from a menu |
 | M or speaker button | Mute or restore sound |
-| N or moon button | Switch between day and night |
+| N or sun button | Daylight, night, or a day and night cycle |
+| B or wind button | Call a sandstorm or send it away |
 | T or torch button | Head torch, at night |
 
 [![Side view of the worm jumping over a ridge and diving back into the sand](docs/ride.webp)][demo]

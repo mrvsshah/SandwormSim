@@ -35,10 +35,10 @@ float dune(vec2 p){return texture2D(ground,(p+origin+.25)/256.).r;}
 ${nightShader}
 vec3 haze(vec3 c,vec3 p){
  vec3 d=p-cameraPosition;float dist=length(d);
- float l=max(0.,dot(d/dist,sun)),veil=1.-exp(-pow(dist*.009,1.65));
- vec3 day=mix(c,vec3(.895,.818,.688)+vec3(.2,.15,.08)*pow(l,9.),veil);
+ float l=max(0.,dot(d/dist,sun)),veil=stormVeil(1.-exp(-pow(dist*.009,1.65)),dist);
+ vec3 day=mix(c,mix(vec3(.895,.818,.688)+vec3(.2,.15,.08)*pow(l,9.),stormDay,storm*.94),veil);
  if(night<=0.)return day;
- return mix(day,nightHaze(c,p,vec3(0.),vec3(-1.),nightAir,veil),night);
+ return mix(duskLight(day),nightHaze(c,p,vec3(0.),vec3(-1.),nightAir,veil),night);
 }
 // 1 in sunlight, lower where the body stands between p and the sun
 float sunlit(vec3 p){

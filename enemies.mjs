@@ -124,6 +124,78 @@ export class SpiceRun {
  }
 }
 
+// Level 4. Thumpers call from across the dunes, one at a time. Each falls
+// silent after a while, sooner for a short leg, and the worm has to reach it
+// on the surface before then. The legs turn left and right in a fixed order,
+// mirrored at random.
+export const thumperRadius=6.5,thumperBeat=1.1
+// Metres to the next one and the turn towards it, positive to the left.
+const legs=[{far:110,turn:.3},{far:135,turn:-1},{far:150,turn:1.25},{far:165,turn:-1.45},{far:150,turn:.9},{far:170,turn:-1.2}]
+// Seconds allowed: the leg at a steady pace, the turn, and some grace.
+const pace=16,grace=1.5,settleDown=.7
+export class Thumpers {
+ constructor({terrain,random}){
+  this.terrain=terrain
+  this.foes=[]
+  this.count=0;this.wait=0
+  this.side=random()<.5?-1:1
+ }
+ plant(ride){
+  const {far,turn}=legs[this.count%legs.length],a=ride.heading+this.side*turn
+  const x=ride.x+far*Math.sin(a),z=ride.z+far*Math.cos(a)
+  const foe={
+   kind:'thumper',id:this.count++,state:'calling',marked:true,top:10,
+   x,z,y:this.terrain(x,z),heading:a,pitch:0,roll:0,speed:0,
+   left:far/pace+1.5*Math.abs(turn)+grace,
+   age:0,buried:1,spent:0,beat:0,passed:false
+  }
+  this.foes.push(foe)
+  return foe
+ }
+ step(h,ride,mission){
+  for(const foe of this.foes)this[foe.state](foe,h,ride,mission)
+  this.foes=this.foes.filter(foe=>foe.state!=='gone')
+  if(mission.live&&!this.foes.some(foe=>foe.state==='calling')){
+   this.wait-=h
+   if(this.wait<=0)mission.emit('rise',this.plant(ride))
+  }
+ }
+ calling(foe,h,ride,mission){
+  const beats=Math.floor(foe.age/thumperBeat)
+  foe.age+=h
+  foe.buried=1-smooth(0,rise,foe.age)
+  foe.beat=foe.age/thumperBeat%1
+  if(Math.floor(foe.age/thumperBeat)>beats)mission.emit('thump',foe)
+  if(!mission.live)return
+  if(mission.state==='playing')foe.left-=h
+  if(Math.hypot(foe.x-ride.x,foe.z-ride.z)<thumperRadius){
+   if(!submerged(ride)&&ride.height<ramHeight){
+    mission.say(mission.hits+1<mission.level.goal?'Thumper taken. Listen for the next':'Thumper taken')
+    mission.score(foe)
+    return this.hush(foe)
+   }
+   if(!foe.passed)mission.say(submerged(ride)?'Too deep. Surface to take it':'Too high. Stay on the sand to take it')
+   foe.passed=true
+  }else foe.passed=false
+  if(foe.left<=0){
+   mission.say('A thumper fell silent')
+   mission.miss('Two thumpers fell silent',foe)
+   this.hush(foe)
+  }else if(foe.left<warn)mission.prompt='Falling silent in '+Math.ceil(foe.left)
+ }
+ hush(foe){
+  foe.state='silent';foe.marked=false;foe.age=0
+  this.wait=settleDown
+ }
+ // The hammer stops and the sand takes it back.
+ silent(foe,h){
+  foe.age+=h
+  foe.spent=smooth(0,.5,foe.age)
+  foe.buried=smooth(1.2,3.6,foe.age)
+  if(foe.age>3.6)foe.state='gone'
+ }
+}
+
 // Level 2. One ornithopter at a time holds station ahead of the worm and fires
 // at the place the worm is heading for, then sweeps in low ahead of it, where a
 // jump can bite it out of the air. A rocket hit sends it round for another run

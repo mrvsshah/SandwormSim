@@ -369,4 +369,30 @@ for(let from=0;from<3;from+=.25)for(const hold of [.3,.45,.8,1.2]){
  }
  if(e.result==='strike')assert(e.ring>=band.from-1&&e.ring<=band.to+1,'struck ring '+e.ring)
 }
+// Level 4 can be won with every star, whichever way the line turns, and is
+// lost by standing still.
+for(const side of [.2,.7]){
+ const r=rates.map(fps=>run(3,fps,autopilot,()=>side)),m=same('thumpers',r,.35)
+ assert.equal(m.state,'won')
+ assert.equal(m.stars,3)
+ assert.equal(r[0].log.filter(e=>e.type==='score').length,6)
+ summary['thumpers '+side]=m.time
+}
+{
+ const m=same('thumpers idle',rates.map(fps=>run(3,fps,()=>({}))),.05)
+ assert.equal(m.state,'lost')
+ assert.equal(m.reason,'Two thumpers fell silent')
+}
+// A dive passes under a thumper without taking it.
+{
+ const ride=place({}),mission=new Mission(3,{terrain,random:()=>.7})
+ mission.advance(3,ride,{})
+ const foe=mission.encounter.foes[0]
+ Object.assign(ride,{x:foe.x,z:foe.z,charge:1})
+ mission.step(1/90,ride)
+ assert.equal(mission.hits,0)
+ ride.charge=0;ride.height=0
+ mission.step(1/90,ride)
+ assert.equal(mission.hits,1)
+}
 console.log('Enemies passed',summary)

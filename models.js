@@ -259,3 +259,32 @@ export function createBurst(kit){
   m.object.visible=true
  }}
 }
+
+// A thumper: a tube on four legs with a weight that climbs it and drops.
+// beat runs from 0 to 1 between blows, buried and spent from 0 to 1.
+export function createThumper(kit){
+ const m=model(kit),burn={value:0}
+ const frame=parts(m,burn)
+ frame.drum(brass,0,.2,0,1.1,.4)
+ frame.drum(iron,0,3.1,0,.3,5.8)
+ frame.drum(brass,0,6.1,0,.55,.3)
+ for(const side of [-1,1]){
+  frame.box(coal,side*.95,1.35,0,.17,3.2,.17,0,0,side*.57)
+  frame.box(coal,0,1.35,side*.95,.17,3.2,.17,-side*.57,0,0)
+ }
+ frame.mesh()
+ const weight=parts(m,burn)
+ weight.drum(coal,0,0,0,.72,1.5)
+ weight.drum(brass,0,.84,0,.8,.18)
+ weight.drum(brass,0,-.84,0,.8,.18)
+ const hammer=weight.mesh()
+ m.object.scale.setScalar(1.5)
+ return m.finish(s=>{
+  m.object.position.set(s.x,s.y-9.6*s.buried,s.z)
+  m.object.rotation.y=s.heading
+  // A slow climb, then the drop.
+  const up=s.beat<.82?s.beat/.82:1-((s.beat-.82)/.18)**2
+  hammer.position.y=1.3+3.6*up*up*(3-2*up)*(1-s.spent)
+  burn.value=.55*s.spent
+ })
+}

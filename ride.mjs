@@ -6,7 +6,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(x,b))
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 const mix=(a,b,t)=>a+(b-a)*t
 const damp=(a,b,k,dt)=>mix(a,b,1-Math.exp(-k*dt))
-export const maxSpeed=19
+export const maxSpeed=19,surgeSpeed=26
 const gravity=15, perch=3.35, depth=-2.1
 // Smoothed contact footprint. The exponential mean favours high ground, so a
 // knife-edge crest becomes a round shoulder and never swallows the rider.
@@ -34,6 +34,8 @@ export class Ride {
   this.travel=this.rest=this.shock=this.fall=this.push=this.thrust=this.queued=this.plunge=this.charge=0
   this.flying=this.wasRise=this.wasDive=false
   this.boostLeft=this.boost=0
+  // surge is seconds of spice rush left. windX and windZ push the head, in m/s.
+  this.surge=this.windX=this.windZ=0
   this.wake.fill(0)
   this.twist.fill(0)
   this.bank=0
@@ -157,9 +159,13 @@ export class Ride {
    const turn=hook.side ? hook.side*hook.lean*hook.weight : Number(!!keys.left)-Number(!!keys.right)
    this.steer=damp(this.steer,turn,6,h)
    if(keys.brake)this.speed=Math.max(0,this.speed-h*mix(13,4,this.air))
-   else if(keys.gas)this.speed=Math.min(maxSpeed,this.speed+h*8)
+   else if(this.surge>0)this.speed=Math.min(surgeSpeed,this.speed+h*14)
+   else if(keys.gas&&this.speed<=maxSpeed)this.speed=Math.min(maxSpeed,this.speed+h*8)
    else if(hook.side&&!hook.abort&&this.speed<10)this.speed=Math.min(10,this.speed+h*10)
    else if(turn&&this.speed<6)this.speed=Math.min(6,this.speed+h*7)
+   // The rush wears off into the usual top speed.
+   if(this.surge>0)this.surge=Math.max(0,this.surge-h)
+   else if(this.speed>maxSpeed)this.speed=Math.max(maxSpeed,this.speed-h*5)
    const ds=h*this.speed
    this.heading+=hook.side ? yaw : this.steer*ds/(13+.31*this.speed)
    this.motion=damp(this.motion,Math.min(1,this.speed/6),3,h)
@@ -171,6 +177,12 @@ export class Ride {
     this.mark(i,this.x+along*dx,this.z+along*dz)
    }
    this.distance+=ds;this.x+=dx*ds;this.z+=dz*ds
+   if(this.windX||this.windZ){
+    // A storm cannot move a worm at rest or under the sand, and it gets a
+    // better hold on one in the air.
+    const hold=h*smooth(1,9,this.speed)*(1-smooth(.4,1.6,-this.height))*(1+.5*this.air)
+    this.x+=this.windX*hold;this.z+=this.windZ*hold
+   }
    const before=this.height
    const previousBank=this.bank
    // Torque builds at the lip after the hook goes up. At the top of a

@@ -57,3 +57,21 @@ export function slayer(delay=.5,style='brake'){
   return {gas:!brake,brake,left:turn&&prompt.endsWith('left'),right:turn&&prompt.endsWith('right'),rise:now-tapped<.12}
  }
 }
+// A rider for Level 5, late by delay: full throttle, a steady turn away from
+// the nearest casket, and under the sand for as long as one is close.
+export function evader(delay=.3,reach=15){
+ const seen=[]
+ return (ride,encounter)=>{
+  const now=ride.time
+  let near=Infinity,side=0
+  for(const foe of encounter.foes){
+   if(foe.state!=='hunting')continue
+   const x=foe.x-ride.x,z=foe.z-ride.z,far=Math.hypot(x,z)
+   if(far<near){near=far;side=Math.sin(Math.atan2(x,z)-ride.heading)}
+  }
+  seen.push({now,near,side})
+  while(seen.length>1&&seen[1].now<=now-delay)seen.shift()
+  const then=seen[0].now<=now-delay?seen[0]:{near:Infinity,side:0}
+  return {gas:true,dive:then.near<reach,left:then.near<45&&then.side<0,right:then.near<45&&then.side>=0}
+ }
+}

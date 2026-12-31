@@ -1,10 +1,10 @@
 import * as T from 'three'
 import {terrain} from './desert.js'
-import {warn,blastRadius,band} from './enemies.mjs'
+import {warn,blastRadius,band,gripRadius} from './enemies.mjs'
 import {createHarvester} from './harvester.js'
 import {createThopter} from './thopter.js'
 import {createRival} from './rival.js'
-import {createRocket,createRing,createShadow,createBurst,createThumper} from './models.js'
+import {createRocket,createRing,createShadow,createBurst,createThumper,createPod} from './models.js'
 
 // The shader raises the ground beyond 78 m into a hazy horizon. Repeat that
 // here so a distant foe stays on the sand it is drawn with.
@@ -169,8 +169,31 @@ function thumperStage({scene,kit,burst}){
   })
  }}
 }
+function guildStage({scene,kit,burst}){
+ // Two caskets at most. Under each, its shadow and the reach of its hold,
+ // which closes round as it takes the worm.
+ const pods=pool(scene,2,()=>({
+  body:createPod(kit),shadow:createShadow(kit,{width:5,length:5}),
+  reach:createRing(kit,{color:[1,.62,.25]}),hold:createRing(kit,{color:[1,.26,.06]})
+ }))
+ const dust={hurt:1.3}
+ const sample={foes:[-8,8].map(x=>still({kind:'pod',x,y:9,grip:.5,state:'hunting'}))}
+ return {reset:pods.reset,sample,event({type,x,z}){
+  if(dust[type])burst(x,z,dust[type],false)
+ },update(encounter,ride,dt){
+  pods.update(encounter.foes,({body,shadow,reach,hold},foe)=>{
+   const x=foe.x-ride.x,z=foe.z-ride.z,height=foe.y-terrain(foe.x,foe.z)
+   const low=1-T.MathUtils.smoothstep(height,10,24),hunting=foe.state==='hunting'?low:0
+   for(const part of [body,shadow,reach,hold])part.object.visible=true
+   body.update({x,y:foe.y+swell(foe.x,foe.z,ride),z,heading:foe.heading,roll:foe.roll,grip:foe.grip,time:foe.age+foe.id*2.3},dt)
+   shadow.update({x,z,heading:foe.heading,alpha:.55*low},dt)
+   reach.update({x,z,radius:gripRadius,width:.7,progress:1,alpha:.5*hunting},dt)
+   hold.update({x,z,radius:gripRadius,width:1.6,progress:foe.grip,alpha:.95*hunting*Math.min(1,foe.grip*6)},dt)
+  })
+ }}
+}
 // One entry per level, by level id.
-const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage,thumper:thumperStage}
+const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage,thumper:thumperStage,guild:guildStage}
 
 export function createFoes(scene,kit){
  const bursts=Array.from({length:6},()=>createBurst(kit))

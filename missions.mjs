@@ -1,4 +1,4 @@
-import {SpiceRun,Hunted,OldOne,Thumpers} from './enemies.mjs'
+import {SpiceRun,Hunted,OldOne,Thumpers,Guild} from './enemies.mjs'
 // Level data, the mission state machine and saved progress. No DOM, no Three.js.
 //
 // ready: false shows a level as coming soon and refuses to start it.
@@ -42,6 +42,15 @@ export const levels=[
   won:'The worm answers every call',
   flawless:'No thumper fell silent',
   par:{name:'Finished within 55 seconds',met:m=>m.time<=55}
+ },
+ {
+  id:'guild',name:'The Guild\'s Claim',ready:true,encounter:Guild,
+  brief:'Shake off 6 navigators who have come for your worm.',
+  task:'Shake off the navigators',goal:6,
+  health:3,healthName:'Health',
+  won:'The worm stays free',
+  flawless:'Never taken',
+  par:{name:'Held for under 3 seconds in all',met:m=>m.encounter.held<3}
  }
 ]
 const intro=2.5,outro=2.4,immunity=1.5

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {Ride} from './ride.mjs'
 import {Mission} from './missions.mjs'
 import {terrain} from './desert.js'
-import {autopilot,hunter,slayer} from './autopilot.mjs'
+import {autopilot,hunter,slayer,evader} from './autopilot.mjs'
 import {missLimit,crossingLimit,cruising,band} from './enemies.mjs'
 
 const rates=[30,60,144]
@@ -394,5 +394,28 @@ for(const side of [.2,.7]){
  ride.charge=0;ride.height=0
  mission.step(1/90,ride)
  assert.equal(mission.hits,1)
+}
+// Level 5 is won by turning away and diving in time, at any frame rate and
+// from either side. The chase differs from run to run, so only the result
+// has to match.
+for(const side of [.2,.7])for(const fps of rates){
+ const {mission:m,log}=run(4,fps,evader(),()=>side,200)
+ assert.equal(m.state,'won','guild '+fps)
+ assert.equal(m.stars,3,'guild stars '+fps)
+ assert.equal(log.filter(e=>e.type==='arrive').length,6)
+ summary['guild '+side+' '+fps]=m.time
+}
+// A slower rider still wins it, and a careless one loses the worm.
+assert.equal(run(4,60,evader(.6),()=>.7,200).mission.state,'won')
+for(const pilot of [()=>({}),()=>({gas:true}),()=>({gas:true,left:true})]){
+ const m=same('guild lost',rates.map(fps=>run(4,fps,pilot)),1.5)
+ assert.equal(m.state,'lost')
+ assert.equal(m.reason,'The Guild has taken the worm')
+}
+// Hiding under the sand neither wins nor loses.
+{
+ const m=run(4,60,()=>({gas:true,dive:true}),()=>.7,90).mission
+ assert.equal(m.state,'playing')
+ assert.equal(m.health,3)
 }
 console.log('Enemies passed',summary)

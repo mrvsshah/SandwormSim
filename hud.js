@@ -24,7 +24,7 @@ export function createHud({progress,start,restart,title}){
   card.className='card';card.dataset.level=i+1
   card.innerHTML='<small></small><b></b><span></span><em></em>'
   const [number,name,brief,mark]=card.children
-  number.textContent='Level '+(i+1);name.textContent=level.name;brief.textContent=level.brief
+  number.textContent=level.endless?'Endless':'Level '+(i+1);name.textContent=level.name;brief.textContent=level.brief
   card.onclick=()=>start(i)
   $('#levels').append(card)
   return {card,mark}
@@ -113,7 +113,7 @@ export function createHud({progress,start,restart,title}){
     const {card,mark}=cards[i],status=progress.status(i),won=progress.stars[i]
     card.disabled=status!=='open'
     card.dataset.status=status
-    mark.textContent=status==='locked'?'Win level '+i+' to unlock':status==='soon'?'Coming soon':won?stars(won):'Play'
+    mark.textContent=status==='soon'?'Coming soon':won?stars(won):'Play'
     if(won)mark.setAttribute('aria-label',won+' of 3 stars')
     else mark.removeAttribute('aria-label')
    })
@@ -125,16 +125,16 @@ export function createHud({progress,start,restart,title}){
    set($('#hud'),'hidden',!mission)
   },
   results(mission){
-   const {index,level,state}=mission,won=state==='won'
+   const {index,level,state}=mission,endless=!!level.endless,won=state==='won'||endless
    ended=index
    show('ended')
    $('#result').dataset.state=state
-   $('#verdict').textContent=won&&index===levels.length-1?'Campaign complete':'Level '+(index+1)+' · '+level.name
-   $('#outcome').textContent=won?level.won:mission.reason
+   $('#verdict').textContent=endless?level.name:won&&(!levels[index+1]||levels[index+1].endless)?'Campaign complete':'Level '+(index+1)+' · '+level.name
+   $('#outcome').textContent=endless?'Survived '+clock(mission.time):won?level.won:mission.reason
    $('#rating').textContent=won?stars(mission.stars):''
    $('#rating').setAttribute('aria-label',won?mission.stars+' of 3 stars':'')
-   $('#tally').textContent=mission.hits+' of '+level.goal+' · '+clock(mission.time)
-   const names=['Level won',level.flawless,level.par.name],earned=mission.earned
+   $('#tally').textContent=endless?mission.encounter.points+' points':mission.hits+' of '+level.goal+' · '+clock(mission.time)+(mission.encounter.summary?' · '+mission.encounter.summary():'')
+   const names=endless?level.rank.map(seconds=>'Survived '+seconds/60+(seconds>60?' minutes':' minute')):['Level won',level.flawless,level.par.name],earned=mission.earned
    $('#earned').replaceChildren(...names.map((name,i)=>{
     const item=document.createElement('li')
     if(earned[i]&&won)item.className='on'
@@ -142,7 +142,7 @@ export function createHud({progress,start,restart,title}){
     return item
    }))
    const next=$('#next'),status=progress.status(index+1)
-   next.hidden=!won||status==='none'
+   next.hidden=!won||endless||status==='none'
    next.disabled=status!=='open'
    next.textContent=status==='open'?'Next level':'Level '+(index+2)+': coming soon'
    // Not a button: a held Space or Enter would press it as the ride ends.
@@ -153,7 +153,7 @@ export function createHud({progress,start,restart,title}){
    const {level}=mission
    set($('#task'),'text',mission.task)
    set($('#livesName'),'text',level.healthName)
-   pips($('#score'),mission.hits,level.goal,mission.task)
+   pips($('#score'),level.endless?0:mission.hits,level.goal,mission.task)
    pips($('#lives'),Math.max(0,mission.health),level.health,level.healthName)
    set($('#signal'),'text',mission.message)
    set($('#signal'),'class',mission.prompt?'now':'')

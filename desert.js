@@ -74,7 +74,16 @@ export function bake(){
  }
  field.needsUpdate=true
 }
+// A level in a city is level ground.
+let paved=false
+export function pave(on){paved=on}
+// One texel of flat, fully lit ground, to stand in for the dunes there.
+export const level=new T.DataTexture(new Uint16Array([0,0,0,0x3c00]),1,1,T.RGBAFormat,T.HalfFloatType)
+level.wrapS=level.wrapT=T.RepeatWrapping
+level.minFilter=level.magFilter=T.LinearFilter
+level.needsUpdate=true
 export function terrain(x,z){
+ if(paved)return 0
  if(!baked)bake()
  const u=x/stride,v=z/stride,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j
  return (1-b)*((1-a)*heights[index(i,j)]+a*heights[index(i+1,j)])+

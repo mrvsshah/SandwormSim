@@ -1,10 +1,12 @@
 import * as T from 'three'
 import {terrain} from './desert.js'
-import {warn,blastRadius,band} from './enemies.mjs'
+import {warn,blastRadius,band,gripRadius} from './enemies.mjs'
+import {boltWarning,boltRadius,boltFlash} from './chaos.mjs'
+import {createTown} from './town.js'
 import {createHarvester} from './harvester.js'
 import {createThopter} from './thopter.js'
 import {createRival} from './rival.js'
-import {createRocket,createRing,createShadow,createBurst} from './models.js'
+import {createRocket,createRing,createShadow,createBurst,createThumper,createPod,createBolt} from './models.js'
 
 // The shader raises the ground beyond 78 m into a hazy horizon. Repeat that
 // here so a distant foe stays on the sand it is drawn with.
@@ -152,8 +154,78 @@ function rivalStage({scene,kit,burst}){
   })
  }}
 }
+function thumperStage({scene,kit,burst}){
+ // The one calling and the one before it, still sinking. Each blow sends a
+ // ring out over the sand.
+ const thumpers=pool(scene,2,()=>({body:createThumper(kit),ring:createRing(kit,{color:[1,.66,.26]})}))
+ const dust={rise:1,score:1.3,miss:.8,thump:.42}
+ const sample={foes:[still({kind:'thumper',beat:.5,buried:0,spent:0})]}
+ return {reset:thumpers.reset,sample,event({type,x,z}){
+  if(dust[type])burst(x,z,dust[type],type==='score')
+ },update(encounter,ride,dt){
+  thumpers.update(encounter.foes,({body,ring},foe)=>{
+   const x=foe.x-ride.x,z=foe.z-ride.z
+   body.object.visible=ring.object.visible=true
+   body.update({x,y:foe.y+swell(foe.x,foe.z,ride),z,heading:foe.heading,beat:foe.beat,buried:foe.buried,spent:foe.spent},dt)
+   ring.update({x,z,radius:1.5+15*foe.beat,width:1.5,progress:1,alpha:.8*(1-foe.beat)*(1-foe.buried)*(1-foe.spent)},dt)
+  })
+ }}
+}
+function guildStage({scene,kit,burst}){
+ // Two caskets at most. Under each, its shadow and the reach of its hold,
+ // which closes round as it takes the worm.
+ const pods=pool(scene,2,()=>({
+  body:createPod(kit),shadow:createShadow(kit,{width:5,length:5}),
+  reach:createRing(kit,{color:[1,.62,.25]}),hold:createRing(kit,{color:[1,.26,.06]})
+ }))
+ const dust={hurt:1.3}
+ const sample={foes:[-8,8].map(x=>still({kind:'pod',x,y:9,grip:.5,state:'hunting'}))}
+ return {reset:pods.reset,sample,event({type,x,z}){
+  if(dust[type])burst(x,z,dust[type],false)
+ },update(encounter,ride,dt){
+  pods.update(encounter.foes,({body,shadow,reach,hold},foe)=>{
+   const x=foe.x-ride.x,z=foe.z-ride.z,height=foe.y-terrain(foe.x,foe.z)
+   const low=1-T.MathUtils.smoothstep(height,10,24),hunting=foe.state==='hunting'?low:0
+   for(const part of [body,shadow,reach,hold])part.object.visible=true
+   body.update({x,y:foe.y+swell(foe.x,foe.z,ride),z,heading:foe.heading,roll:foe.roll,grip:foe.grip,time:foe.age+foe.id*2.3},dt)
+   shadow.update({x,z,heading:foe.heading,alpha:.55*low},dt)
+   reach.update({x,z,radius:gripRadius,width:.7,progress:1,alpha:.5*hunting},dt)
+   hold.update({x,z,radius:gripRadius,width:1.6,progress:foe.grip,alpha:.95*hunting*Math.min(1,foe.grip*6)},dt)
+  })
+ }}
+}
 // One entry per level, by level id.
-const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage}
+function cityStage({scene,kit,burst}){
+ const town=createTown(kit)
+ scene.add(town.object)
+ // Where to park, where to fill up, and the ring a patrol car closes.
+ const marks=pool(scene,2,()=>({ring:createRing(kit,{color:[.55,.82,1]}),hold:createRing(kit,{color:[1,.86,.45]})}))
+ const grips=pool(scene,3,()=>({ring:createRing(kit,{color:[1,.22,.16]})}))
+ const reset=()=>{town.object.visible=false;marks.reset();grips.reset()}
+ const sample={
+  blocks:[{x:0,z:40,w:20,d:20,h:20,seed:.4,kind:0}],pumps:[{x:0,z:30,stock:1}],
+  signals:[{x:5,z:30,heading:0,state:2}],cars:[{x:3,z:30,heading:0,flat:0,paint:.3,patrol:true,hold:.5}],
+  stop:{x:0,z:30,hold:.3,visible:true},shop:{x:0,z:30,fill:.5,visible:true}
+ }
+ const dust={crush:.9,crash:1.5,score:.8}
+ return {reset,sample,event({type,x,z}){
+  if(dust[type])burst(x,z,dust[type],type!=='score')
+ },update(city,ride,dt){
+  town.object.visible=true
+  town.update(city,ride)
+  marks.update([city.stop,city.shop].filter(mark=>mark.visible),({ring,hold},mark)=>{
+   const x=mark.x-ride.x,z=mark.z-ride.z,pump=mark===city.shop
+   ring.object.visible=hold.object.visible=true
+   ring.update({x,z,radius:pump?14:13,width:1.1,progress:1,alpha:pump?.55:.9},dt)
+   hold.update({x,z,radius:pump?12:11,width:1.6,progress:pump?mark.fill:Math.min(1,mark.hold/.6),alpha:.9},dt)
+  })
+  grips.update(city.cars.filter(car=>car.patrol&&car.hold>0),({ring},car)=>{
+   ring.object.visible=true
+   ring.update({x:car.x-ride.x,z:car.z-ride.z,radius:6,width:1.4,progress:car.hold,alpha:.95},dt)
+  })
+ }}
+}
+const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage,thumper:thumperStage,guild:guildStage,city:cityStage}
 
 export function createFoes(scene,kit){
  const bursts=Array.from({length:6},()=>createBurst(kit))
@@ -161,9 +233,29 @@ export function createFoes(scene,kit){
  let next=0
  const burst=(x,z,scale,wreckage)=>bursts[next++%bursts.length].fire(x,terrain(x,z),z,scale,wreckage)
  const built=Object.fromEntries(Object.entries(stages).map(([id,build])=>[id,build({scene,kit,burst})]))
+ // The deep desert runs several levels at once, each drawn by its own stage.
+ const shown=new Set()
+ built.deep={reset(){shown.clear()},sample:{acts:[]},update(encounter,ride,dt){
+  const now=new Set(encounter.acts.map(act=>act.id))
+  for(const id of shown)if(!now.has(id))built[id].reset()
+  shown.clear()
+  for(const act of encounter.acts){
+   shown.add(act.id)
+   built[act.id].update(act.encounter,ride,dt)
+  }
+ }}
+ // What the desert does by itself: lightning, each stroke with a ring that
+ // closes as it comes, and the ring a patch of drum sand sends out.
+ const strokes=pool(scene,3,()=>({
+  ring:createRing(kit,{color:[.7,.8,1]}),count:createRing(kit,{color:[.95,.97,1]}),bolt:createBolt(kit)
+ }))
+ const thud=createRing(kit,{color:[.98,.86,.6]})
+ scene.add(thud.object)
+ const none={rival:{visible:false},foes:[]}
  function reset(){
   for(const stage of Object.values(built))stage.reset()
   for(const b of bursts)b.object.visible=false
+  strokes.reset();thud.object.visible=false
  }
  reset()
  return {reset,
@@ -173,10 +265,33 @@ export function createFoes(scene,kit){
   // the first real draw, which would stall the game when a level starts.
   warm(ride,draw){
    for(const stage of Object.values(built))stage.update(stage.sample,ride,.1)
+   strokes.update([{x:0,z:30,y:3,left:.5,seed:.5}],({ring,count,bolt},stroke)=>{
+    for(const part of [ring,count,bolt])part.object.visible=true
+    ring.update({x:0,z:30,radius:5,width:1,progress:1,alpha:1},.1);count.update({x:0,z:30,radius:3,width:1,progress:1,alpha:1},.1)
+    bolt.update({x:0,y:3,z:30,flash:1,seed:.5},.1)
+   })
+   thud.object.visible=true;thud.update({x:0,z:30,radius:9,width:2,progress:1,alpha:1},.1)
    for(const b of bursts){b.fire(0,3,30,1);b.update({ox:0,oz:0,time:0},.2)}
    draw();reset()
   },
-  event(mission,event){built[mission.level.id].event?.(event)},
+  event(mission,event){built[event.stage??mission.level.id].event?.(event)},
+  burst,
+  // Lightning and drum sand anywhere, and a wild worm where no level needs
+  // the rival's body.
+  world(chaos,ride,dt,free){
+   strokes.update(chaos?chaos.bolts:[],({ring,count,bolt},stroke)=>{
+    const x=stroke.x-ride.x,z=stroke.z-ride.z,coming=stroke.left>0
+    ring.object.visible=count.object.visible=coming
+    ring.update({x,z,radius:boltRadius,width:1.2,progress:1,alpha:.9},dt)
+    count.update({x,z,radius:Math.max(.4,boltRadius*stroke.left/boltWarning),width:.9,progress:1,alpha:.9},dt)
+    bolt.object.visible=!coming
+    bolt.update({x,y:stroke.y+swell(stroke.x,stroke.z,ride),z,flash:Math.max(0,1+stroke.left/boltFlash),seed:stroke.seed},dt)
+   })
+   const boom=chaos?.boom
+   thud.object.visible=!!boom
+   if(boom)thud.update({x:boom.x-ride.x,z:boom.z-ride.z,radius:4+34*boom.age,width:3,progress:1,alpha:.8*(1-boom.age/1.4)},dt)
+   if(free)built.rival.update(chaos?.wild.visible?{rival:chaos.wild,foes:[]}:none,ride,dt)
+  },
   // Draws the mission and returns the targets for the HUD, relative to the worm.
   update(mission,ride,dt){
    for(const b of bursts)if(b.object.visible)b.update({ox:ride.x,oz:ride.z,time:ride.time},dt)

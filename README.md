@@ -17,13 +17,45 @@ To play offline, open [index.html](index.html) on GitHub and select **Download r
 
 The worm starts at rest. Accelerate to the speed you want, then release the key to cruise. The desert has no boundaries, and a free ride has no objectives.
 
+### Spice blooms
+
+Rust-red patches of spice lie scattered over a free ride, each under a shimmer you can see from a distance. Cross one on the surface to gather it. It gives a few seconds of spice rush, faster than the worm can otherwise go, and adds to the spice count beside the compass.
+
+About one bloom in four is a spice blow, wider and pulsing. It goes off as the worm comes near, throws the worm into the air and scatters five small blooms ahead, which last half a minute.
+
+### Hazards
+
+A free ride has dangers of its own, away from where it begins. None of them costs anything there except speed and pride.
+
+- **Lightning** strikes during a sandstorm. A pale ring marks the spot and closes over a second and a half. A worm on the surface inside the ring is stopped short. Dive, or get out of the ring.
+- **Quicksand** is a smooth, dull patch that is hard to see until you are nearly on it. It drags a worm on the surface down to a crawl. Jump clear.
+- **Drum sand** is a pale, tightly rippled patch. It booms under the worm, and a wild worm comes to the sound.
+- **Wild worms** surface now and then and cross your path. Most go their own way. Some turn after you. Running into any part of one throws your worm aside.
+
+### Weather and light
+
+Sandstorms roll over a free ride by themselves every couple of minutes. One cuts how far you can see and pushes the worm sideways. Dive to get out of the wind, and expect a harder shove in the air. Press **B** to call a storm or send it away, in a level too.
+
+Press **N** to switch between daylight, night, and a cycle in which the sun sets and the moon rises as you ride. A full day takes about two and a half minutes of riding. Away from plain daylight, **T** lights the rider's head torch.
+
 ### Missions
 
-The title screen lists three levels. Winning one unlocks the next. Each awards up to three stars: one for winning, one for losing no health, and one for meeting the level's target. The browser remembers your best result when local storage is available.
+The title screen lists six levels and an endless ride. All of them are open from the start. Each awards up to three stars: one for winning, one for losing no health, and one for meeting the level's target. The browser remembers your best result when local storage is available.
 
 1. **Spice Run**: Ram 4 harvesters before they drive off. The first heads straight away, the second crosses your path, and the last two split up. Each one gives you 20 seconds, and two escapes lose the level. Ram from the surface, because a diving or high-flying worm passes them by. The third star is for finishing within 30 seconds.
 2. **Hunted**: Bring down 3 ornithopters, one at a time, with 4 health. Each one holds station ahead of you. A red ring marks where its rocket will land: the place you will reach if you keep your speed and turn, so holding your course gets you hit. Dive when told and stay under until the blast. A hit costs 1 health and the ornithopter comes round for another run. Once you dodge its salvo, it swoops in low ahead of you. Keep your speed up and jump when told to bite it out of the air. The first one does not fire, the second fires once and the third twice. Six missed passes also lose the level. The third star is for catching every pass.
 3. **The Old One**: Wound a rival worm 3 times, with 4 health. It shows itself once, then stalks you as a moving ridge of sand and surfaces across your path. Ram the pale band on its flank and stay clear of the mouth, which costs 1 health. On the first crossing, ride straight on. On the second it comes early, so brake or steer behind the mouth. From the third it sends a shockwave over the sand first: jump it, land and strike. Diving keeps you clear of the body, but not of the shockwave, and cannot wound it. The rival only comes while you keep your speed up, and gets away after 8 crossings. The third star is for winning within 4 crossings.
+4. **Thumper Line**: Reach 6 thumpers, one at a time, before each falls silent. The line turns left and right across the dunes, and a longer leg gives you more time. Take each one from the surface, because a diving or high-flying worm passes it by. Two silent thumpers lose the level. The third star is for finishing within 55 seconds.
+5. **The Guild's Claim**: Shake off 6 navigators who have come to take your worm, with 3 health. They arrive in floating caskets, one at a time and then in pairs. A navigator sees a little way ahead, so its casket flies for where you are about to be, and holding a course gets you caught. A casket that stays over a worm on the surface closes a red ring round it and takes 1 health. Turn hard or dive to break away: it loses you under the sand and waits where it last saw you. Each gives up after about 11 seconds of hunting, which only count while you are on the surface. The third star is for being held for under 3 seconds in all.
+
+6. **Sandworm as your daily drive**: Run 5 errands across a city, with 3 licence points. It shows why nobody commutes by worm.
+   - **Sand tank**: the worm holds 40 tonnes and starts with 26. It eats a tonne every 16 metres, half as much again under the street, and a little even at rest. An empty tank loses the level. Stop in the ring beside a sand shop, the striped yellow building with a pile of sand outside, to fill up at $85 a tonne. The nearest shop is marked once the tank is under half.
+   - **Errands**: the school run, the office, the dentist, the groceries and home. Stop in the blue ring to finish each one.
+   - **The bill**: running a red light is $180 and speeding over 50 km/h is $240. Flattening a car is $24,000, a patrol car $61,000, hitting a building $9,500, and going under the street $4,000 each time. Cars stop for the worm and sound their horns.
+   - **Police**: red lights, cars and buildings earn up to three stars, and a patrol car comes for each star. One that stays alongside a worm on the surface for a second and a half pulls it over, which costs a licence point. Dive or get 70 metres clear for 9 seconds and they give up.
+   - **Stars**: one for getting home, one for a clean licence, and one for a bill under $40,000.
+
+**Deep Desert** is the endless ride, with 5 health. The other levels come and go at random: harvesters, ornithopters, thumpers, navigators and the rival worm. After 40 seconds two can run together, and after 110 seconds three. Storms and lightning roll through, and the blooms, quicksand and drum sand are all there. Drum sand calls the rival. A worm that stops for 8 seconds is hurt. Nothing can be won: the ride lasts until the health is gone. Each target dealt with scores 100, each group seen off 250 and each bloom 50. The stars are for lasting one, two and three minutes.
 
 A diamond marks each target, even behind a dune, and a countdown marks each rocket's landing spot. When the target leaves the screen, an arrow at the edge shows which way to turn. Pausing freezes the mission. **Restart** starts the current level again, and **Levels** in the pause menu returns to the title screen.
 
@@ -59,6 +91,9 @@ On Android, the game fills the screen when you first lift your thumbs off the co
 | R | Restart the ride or level |
 | Arrows and Enter | Choose from a menu |
 | M or speaker button | Mute or restore sound |
+| N or sun button | Daylight, night, or a day and night cycle |
+| B or wind button | Call a sandstorm or send it away |
+| T or torch button | Head torch, at night |
 
 [![Side view of the worm jumping over a ridge and diving back into the sand](docs/ride.webp)][demo]
 

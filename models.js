@@ -259,3 +259,110 @@ export function createBurst(kit){
   m.object.visible=true
  }}
 }
+
+// A thumper: a tube on four legs with a weight that climbs it and drops.
+// beat runs from 0 to 1 between blows, buried and spent from 0 to 1.
+export function createThumper(kit){
+ const m=model(kit),burn={value:0}
+ const frame=parts(m,burn)
+ frame.drum(brass,0,.2,0,1.1,.4)
+ frame.drum(iron,0,3.1,0,.3,5.8)
+ frame.drum(brass,0,6.1,0,.55,.3)
+ for(const side of [-1,1]){
+  frame.box(coal,side*.95,1.35,0,.17,3.2,.17,0,0,side*.57)
+  frame.box(coal,0,1.35,side*.95,.17,3.2,.17,-side*.57,0,0)
+ }
+ frame.mesh()
+ const weight=parts(m,burn)
+ weight.drum(coal,0,0,0,.72,1.5)
+ weight.drum(brass,0,.84,0,.8,.18)
+ weight.drum(brass,0,-.84,0,.8,.18)
+ const hammer=weight.mesh()
+ m.object.scale.setScalar(1.5)
+ return m.finish(s=>{
+  m.object.position.set(s.x,s.y-9.6*s.buried,s.z)
+  m.object.rotation.y=s.heading
+  // A slow climb, then the drop.
+  const up=s.beat<.82?s.beat/.82:1-((s.beat-.82)/.18)**2
+  hammer.position.y=1.3+3.6*up*up*(3-2*up)*(1-s.spent)
+  burn.value=.55*s.spent
+ })
+}
+
+// A navigator's casket: a tall ribbed shell of dark bronze with a smooth
+// oval window in its face, lit from within by spice gas. It hangs upright
+// over the sand. grip, from 0 to 1, brightens the window.
+export function createPod(kit){
+ const m=model(kit),grip={value:0},age={value:0}
+ // A flattened shell, wider at the shoulders than at the foot.
+ const outline=[[.02,0],[.95,.05],[1.12,.6],[1.3,5.6],[1.36,6.6],[1.22,7.5],[.9,8.2],[.45,8.7],[.02,8.86]].map(([r,y])=>new T.Vector2(r,y))
+ const shell=new T.LatheGeometry(outline,40).scale(1,1,.72)
+ shell.computeVertexNormals()
+ m.add(shell,{grip,age},`
+  varying vec3 local;
+  void main(){
+   local=position;
+   p=(modelMatrix*vec4(position,1.)).xyz;
+   v=normalize(mat3(modelMatrix)*normal);
+   ${project}
+  }`,`
+  uniform float grip,age;
+  varying vec3 local;
+  void main(){
+   vec3 n=normalize(v),eye=normalize(cameraPosition-p);
+   if(dot(n,eye)<0.)n=-n;
+   // Ribs run up the shell and arch over the window.
+   vec2 face=vec2(local.x,local.y-6.5);
+   float arch=length(face*vec2(1.,.62));
+   float window=local.z>0.?1.-smoothstep(.5,.62,length(face*vec2(1.35,.72))):0.;
+   float bands=local.y>6.5-arch*.2&&local.z>-.2?arch*9.:atan(local.x,local.z)*13.;
+   float rib=abs(fract(bands)-.5)*2.;
+   float groove=smoothstep(.0,.3,rib)*(1.-window);
+   vec3 bronze=mix(vec3(.2,.115,.07),vec3(.5,.3,.18),groove);
+   bronze*=.82+.3*noise(local.xy*vec2(9.,1.3));
+   vec3 glass=vec3(.74,.45,.26);
+   vec3 albedo=mix(bronze,glass,window);
+   float light=max(dot(n,sun),0.);
+   vec3 c=albedo*(.42+.2*n.y+1.05*light);
+   c+=vec3(1.,.72,.45)*(mix(.16,.55,window)*pow(max(0.,dot(n,normalize(sun+eye))),mix(18.,60.,window))+.12*pow(1.-max(0.,dot(n,eye)),3.));
+   lampN=n;lampA=albedo;
+   // The gas inside stirs, and flares as the navigator takes hold.
+   float gas=window*(.5+.5*noise(local.xy*2.3+vec2(age*.4,-age*.7)));
+   vec3 glow=vec3(1.,.42,.1)*gas*(.16+1.1*grip)+vec3(1.,.5,.2)*grip*.25*(1.-groove);
+   gl_FragColor=vec4(haze(c)+glow,1.);
+  }`)
+ return m.finish(s=>{
+  m.object.position.set(s.x,s.y+.35*Math.sin(s.time*1.7),s.z)
+  m.object.rotation.set(0,s.heading,s.roll,'YXZ')
+  grip.value=s.grip;age.value=s.time
+ })
+}
+
+// A stroke of lightning: a jagged line from the sky to the sand, facing the
+// camera. flash runs from 1 as it lands to 0.
+export function createBolt(kit){
+ const m=model(kit),state={value:new T.Vector2()}
+ const mesh=m.add(new T.PlaneGeometry(1,1,1,24),{state},`
+  uniform vec2 state;
+  varying vec2 st;
+  void main(){
+   st=uv;
+   vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+   p=(modelMatrix*vec4(0.,0.,0.,1.)).xyz+right*position.x*14.+vec3(0.,uv.y*120.,0.);
+   ${project}
+  }`,`
+  uniform vec2 state;
+  varying vec2 st;
+  void main(){
+   float y=st.y*26.+state.y*40.;
+   float path=(noise(vec2(y,state.y*9.))-.5)*.5+(noise(vec2(y*3.7,3.))-.5)*.16;
+   float d=abs(st.x-.5-path*st.y*(1.-st.y)*4.-path*.25);
+   float core=exp(-d*130.)+.35*exp(-d*22.);
+   gl_FragColor=vec4(vec3(.86,.9,1.)*core*state.x*2.2,1.);
+  }`,2)
+ mesh.material.blending=T.AdditiveBlending
+ return m.finish(s=>{
+  m.object.position.set(s.x,s.y,s.z)
+  state.value.set(s.flash,s.seed)
+ })
+}

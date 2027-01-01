@@ -3,7 +3,9 @@ import {gameSound} from './sound.js'
 import {fillSpine} from './spine.mjs'
 import {RideCamera,views} from './camera.js'
 import {Ride,maxSpeed} from './ride.mjs'
-import {terrain,field,relief,bake} from './desert.js'
+// Seconds of extra speed from a spice bloom.
+const rush=4
+import {terrain,field,relief,bake,level as flat,pave} from './desert.js'
 import {decode} from './bytes.js'
 import {unpack} from './pack.mjs'
 import {vertexNormals} from './normals.js'
@@ -11,7 +13,11 @@ import * as T from 'three'
 import { createSplash } from './splash.js'
 import {createFoes} from './foes.js'
 import {createHud} from './hud.js'
-import {Mission,Progress} from './missions.mjs'
+import {Mission,Progress,levels} from './missions.mjs'
+import {nightUniforms,nightShader} from './night.js'
+import {Storm,Blooms,darkness,orbAt} from './weather.mjs'
+import {Chaos,patchesNear} from './chaos.mjs'
+import {points} from './deep.mjs'
 
 const canvas=document.querySelector('canvas')
 const mobile=document.documentElement.classList.contains('touchscreen')
@@ -47,7 +53,16 @@ const profile=new Float32Array(112*4)
 const uniforms={
  field:{value:field},origin:{value:new T.Vector2()},turn:{value:0},impact:{value:0},lift:{value:0},clock:{value:0},heights:{value:profile},sun:{value:sun},
  occlusion:{value:depth.depthTexture},
- lightVP:{value:new T.Matrix4().multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)}
+ lightVP:{value:new T.Matrix4().multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)},
+ ...nightUniforms,
+ res:{value:new T.Vector2(1,1)},drift:{value:1},
+ // Spice blooms nearby: x and z from the worm, height and how much is left.
+ // The whole number of the last is the size: 0 a bloom, 1 a blow, 2 a small one.
+ blooms:{value:Array.from({length:8},()=>new T.Vector4())},
+ // Quicksand and drum sand nearby: x, z, 1 or 2 for the kind, and the radius.
+ marks:{value:Array.from({length:6},()=>new T.Vector4())},
+ // 1 where streets stand in for the sand.
+ city:{value:0}
 }
 const casters=new T.Scene()
 // Nothing in either scene has a transform of its own.
@@ -127,18 +142,31 @@ mat2 bankAt(float s){
  float a=mix(heights[int(u)].w,heights[int(u)+1].w,fract(u));
  return mat2(cos(a),-sin(a),sin(a),cos(a));
 }
-vec3 sky(vec3 d){
- float l=max(0.,dot(d,sun));
+${nightShader}
+vec3 skyDay(vec3 d){
+ float l=max(0.,dot(d,orb));
  vec3 c=mix(vec3(.925,.836,.712),vec3(.494,.533,.544),1.-exp(-max(d.y,0.)*3.6));
  return c+vec3(.105,.098,.075)*pow(l,6.)+vec3(.19,.164,.092)*pow(l,220.);
 }
+vec3 sky(vec3 d){
+ vec3 c=night>0.?mix(duskLight(skyDay(d))+duskSky(d),skyNight(d),night):skyDay(d);
+ return storm>0.?mix(c,mix(stormDay,stormNight,night),storm*.94):c;
+}
+// A shader can set the normal and the unlit colour of its surface before it
+// calls haze(), for the torch to light.
+vec3 lampN=vec3(0.),lampA=vec3(-1.);
 vec3 haze(vec3 c){
  vec3 d=p-cameraPosition;
  float r=length(d);
  float sunward=max(0.,dot(d/r,sun));
  float scattering=1.-exp(-pow(r*.0075,1.53));
- vec3 air=mix(vec3(.755,.662,.536),sky(d/r),smoothstep(75.,178.,r));
- return mix(c,air,min(1.,scattering*(1.+.28*sunward)+.07*smoothstep(155.,193.,r)));
+ float far=smoothstep(75.,178.,r);
+ float veil=stormVeil(min(1.,scattering*(1.+.28*sunward)+.07*smoothstep(155.,193.,r)),r);
+ vec3 air=mix(vec3(.755,.662,.536),skyDay(d/r),far);
+ if(storm>0.)air=mix(air,stormDay,storm*.94);
+ vec3 day=mix(c,air,veil);
+ if(night<=0.)return day;
+ return mix(duskLight(day)+duskSky(d/r)*veil*far,nightHaze(c,p,lampN,lampA,mix(nightAir,skyNight(d/r),far),veil),night);
 }
 `
 const shade=`
@@ -160,7 +188,15 @@ add(()=>({whole:new T.SphereGeometry(295,48,32)}),common+`void main(){p=position
  vec3 d=normalize(p-cameraPosition);
  vec2 u=d.xz/max(.035,d.y)*vec2(1.8,5.);
  float wisps=noise(u)*.5+noise(u*2.1)*.3+noise(u*5.)*.2;
- gl_FragColor=vec4(sky(d)+smoothstep(.45,.85,wisps)*smoothstep(.01,.24,d.y)*.024,1.);
+ vec3 c=sky(d)+smoothstep(.45,.85,wisps)*smoothstep(.01,.24,d.y)*.024*(1.-.8*night);
+ if(night>0.){
+  vec3 g=d*90.,cell=floor(g),f=fract(g)-.5;
+  float seed=hash(cell.xy+cell.z*17.31);
+  float star=step(.955,seed)*(1.-smoothstep(.0,.34,length(f)))*(.35+.65*fract(seed*91.7));
+  star*=.8+.2*sin(clock*3.+seed*600.);
+  c+=night*(star*smoothstep(.02,.3,d.y)*vec3(.8,.86,1.)*(1.-storm)+torchBeam(p));
+ }
+ gl_FragColor=vec4(c,1.);
 }`,false,mobile?1:0) // Without multisampling, shade only the sky that shows.
 
 // Dense mesh nearby and progressively larger cells towards the horizon.
@@ -193,6 +229,7 @@ function buildGround(){
 }
 add(buildGround,common+`
 varying float lightMask;
+uniform float city;
 void main(){
  p=position;
  vec2 q=p.xz+origin;
@@ -200,7 +237,7 @@ void main(){
  p.y=terrain.r;lightMask=terrain.a;
  // Distant tiers are outside the playable near field and fade into the dust.
  float farField=smoothstep(78.,179.,length(p.xz));
- if(farField>0.)p.y+=farField*(4.+7.*noise(q*.017)+3.*noise(q*.042));
+ if(farField>0.)p.y+=(1.-city)*farField*(4.+7.*noise(q*.017)+3.*noise(q*.042));
  v=normalize(vec3(terrain.g,1.,terrain.b));
  if(dot(p.xz,p.xz)<1800.){
  vec2 w=wake(p.xz);
@@ -218,6 +255,8 @@ void main(){
  ${project}
 }`,common+shade+`
 varying float lightMask;
+uniform vec4 blooms[8],marks[6];
+uniform float city;
 void main(){
  vec2 q=p.xz+origin;
  float dist=length(cameraPosition-p);
@@ -232,7 +271,7 @@ void main(){
  float grit=hash(gl_FragCoord.xy);
  float lee=smoothstep(.17,.5,v.x);
  float pavement=1.-smoothstep(-3.,-.64,p.y);
- float textureStrength=(1.-.92*lee)*(1.-.82*pavement);
+ float textureStrength=(1.-.92*lee)*(1.-.82*pavement)*(1.-city);
  vec3 n=normalize(v+vec3(.163,0.,.032)*ripples*textureStrength);
  vec2 w=wake(p.xz);
  float speckle=noise(q*2.);
@@ -255,7 +294,64 @@ void main(){
  c+=.018*speckle+.013*ripples*textureStrength;
  c*=1.-.5*contact;
  c+=.029*(grit-.5)+.086*step(.997,grit)*max(light,0.)*mask;
- gl_FragColor=vec4(haze(c),1.);
+ vec3 street=vec3(0.);
+ if(city>.5){
+  // Streets every 72 metres: tarmac 18 wide, a pavement, and the block inside.
+  vec2 m=mod(q+36.,72.)-36.,a=abs(m);
+  float near=min(a.x,a.y),grain=.5*noise(q*7.)+.5*noise(q*1.3);
+  vec2 slab=fract(q/1.5);
+  vec3 paving=vec3(.47,.46,.44)*(.8+.2*step(.05,slab.x)*step(.05,slab.y))*(.88+.24*hash(floor(q/1.5)));
+  vec3 yard=vec3(.3,.3,.29)*(.8+.4*grain);
+  street=near<9.?vec3(.115,.115,.125)*(.75+.5*grain):near<12.?paving:yard;
+  // A pale kerb where the pavement starts.
+  street=mix(street,vec3(.6),step(abs(near-9.15),.15));
+  if(near<9.&&max(a.x,a.y)>9.){
+   bool north=a.x<9.;
+   float across=north?m.x:m.y,along=abs(north?m.y:m.x);
+   // Edge lines, a stop line, a crossing, and a yellow line down the middle.
+   float white=step(abs(abs(across)-8.3),.09)*step(14.,along);
+   white+=step(abs(along-13.2),.3)*step(abs(across),8.2);
+   white+=step(abs(along-11.),1.1)*step(fract(across/1.5),.5)*step(abs(across),8.2);
+   white+=step(abs(abs(across)-4.5),.07)*step(.5,fract(along/6.))*step(15.,along)*0.;
+   street=mix(street,vec3(.8,.62,.13),step(abs(abs(across)-.2),.09)*step(14.,along)*(.7+.3*grain));
+   street=mix(street,vec3(.82),min(white,1.)*(.65+.35*grain));
+  }
+  // Sand spills where the worm lies.
+  float spill=(1.-smoothstep(3.,5.6,abs(w.x)+speckle))*smoothstep(-1.,3.,w.y)*(1.-smoothstep(30.,52.,w.y));
+  street=mix(street,vec3(.62,.49,.33)*(.8+.4*speckle),.8*spill);
+  c=street*(vec3(.47,.46,.46)+vec3(1.2,1.02,.74)*pow(max(0.,light),.59)*mask)*(1.-.5*contact);
+ }
+ if(storm>0.){
+  // Sheets of sand race over the ground with the wind.
+  vec2 blown=q-wind*clock*17.,lane=vec2(dot(blown,wind),dot(blown,vec2(-wind.y,wind.x)));
+  float sheet=noise(lane*vec2(.07,1.1))*noise(lane*vec2(.23,.4)+7.);
+  c+=storm*vec3(.2,.16,.105)*smoothstep(.28,.62,sheet)*(.35+.65*max(light,0.));
+ }
+ lampN=n;lampA=(base+vec3(.6,.47,.31))*(1.-.4*contact)*(.9+.2*speckle+.1*ripples*textureStrength);
+ if(city>.5)lampA=street*1.6;
+ // Quicksand lies smooth and dull, in slow rings. Drum sand is pale and
+ // tightly rippled. Neither stands out until the worm is nearly on it.
+ for(int i=0;i<6;i++){
+  vec4 mark=marks[i];
+  float d=length(p.xz-mark.xy);
+  if(mark.w<=0.||d>mark.w+3.)continue;
+  float inside=1.-smoothstep(mark.w*.6,mark.w+3.*speckle,d);
+  vec3 stain=mark.z<1.5?vec3(.8,.77,.74)*(1.-.1*sin(d*1.9-clock*1.3)):vec3(1.1,1.09,1.05)*(1.+.07*sin(d*5.5));
+  stain=mix(vec3(1.),stain,inside*.8);
+  c*=stain;lampA*=stain;
+ }
+ // Spice stains the sand rust red and glows a little after dark.
+ float spice=0.;
+ for(int i=0;i<8;i++){
+  vec4 bloom=blooms[i];
+  float left=fract(bloom.w)/.9,kind=floor(bloom.w),size=kind==1.?1.7:kind==2.?.6:1.;
+  float d=length(p.xz-bloom.xy)/size;
+  if(left>0.&&d<8.)spice=max(spice,left*(1.-smoothstep(2.4,6.4,d+1.6*speckle))*(.5+.5*noise(q*3.1))*(kind==1.?1.15+.25*sin(clock*5.):1.));
+ }
+ spice=min(spice,1.);
+ vec3 rust=vec3(1.22,.5,.2);
+ c=mix(c,c*rust+vec3(.1,.02,0.),spice*.85);lampA=mix(lampA,lampA*rust,spice*.85);
+ gl_FragColor=vec4(haze(c)+night*spice*vec3(.2,.07,.012),1.);
 }`)
 
 const segmentsOfWorm=[]
@@ -324,6 +420,7 @@ function addWorm(rows,cols,count,type,offset){
    float light=facing>0.?facing*visibility(n):0.;
    vec3 c=mix(vec3(.239,.181,.136),vec3(.668,.553,.427),smoothstep(.1,.9,mottling));
    c*=mix(1.,.64+.36*fold,smoothstep(.0,1.2,local.z));
+   lampN=n;lampA=c*1.25;
    c*=.46+.16*n.y+.84*light+.09*max(0.,dot(n,vec3(.73,.45,.5)));
    c+=vec3(.38,.25,.137)*pow(1.-max(0.,dot(n,eye)),3.)*(.13+light);
    float caught=smoothstep(.3,.85,n.y)*smoothstep(.19,.72,mottling);
@@ -331,7 +428,8 @@ function addWorm(rows,cols,count,type,offset){
    c+=.071*(fine-.5)+.049*(scale-.5);
    c*=.78+.22*smoothstep(.19,.55,scale);
    if(${type}==1)c*=exp(-max(0.,local.z-.28)*1.46);
-   if(${type}==2)c=vec3(.94,.718,.46)*(.38+max(0.,dot(n,sun))*.63)*(.64+mottling)*exp(-local.z*.65);
+   if(${type}==1)lampA*=exp(-max(0.,local.z-.28)*1.46);
+   if(${type}==2){lampA=vec3(.94,.718,.46)*(.64+mottling)*exp(-local.z*.65);c=lampA*(.38+max(0.,dot(n,sun))*.63);}
    c*=.6+.4*smoothstep(-.7,1.6,p.y-texture2D(field,(origin+p.xz+.25)/256.).r);
    gl_FragColor=vec4(haze(c),1.);
   }`,type!==2)
@@ -371,7 +469,7 @@ function buildRider(){
  g.setAttribute('joint',new T.BufferAttribute(rig.ids,1))
  return {whole:g}
 }
-add(buildRider,common+`
+const riderVertex=common+`
  attribute vec4 tint;
  attribute float joint;
  uniform mat4 pose[17];
@@ -380,6 +478,9 @@ add(buildRider,common+`
  varying vec3 local;
  void main(){
   albedo=vec4(tint.rgb/255.,tint.w);local=position;
+  // The glow of the torch is a square that rides on the forehead. Its
+  // corners are in the normal.
+  if(tint.w==3.)local=normal;
   vec3 q=position;
   float s=2.15;
   float heave=.5+.5*sin(4.*clock+.36*sin(7.*clock));
@@ -437,7 +538,13 @@ add(buildRider,common+`
   }
   v.xz=yaw*v.xz;
   ${project}
- }`,common+shade+`
+  if(tint.w==3.){
+   vec4 seen=viewMatrix*vec4(p,1.);
+   seen.xy+=normal.xy*.62;seen.z+=.1;
+   gl_Position=projectionMatrix*seen;
+  }
+ }`
+add(buildRider,riderVertex,common+shade+`
  varying vec4 albedo;
  varying vec3 local;
  void main(){
@@ -451,11 +558,76 @@ add(buildRider,common+`
   vec3 c=albedo.rgb*(.56+.18*n.y+diffuse*1.12+.18*noise(local.xy*165.)+.18*max(0.,dot(n,vec3(.46,.3,.78))));
   if(albedo.a>.5 && albedo.a<1.5)c+=albedo.rgb*vec3(.35,.283,.193);
   c+=vec3(1.,.76,.51)*(spec*(albedo.a==2.?.76:.115)+.24*pow(1.-max(dot(eye,n),0.),4.)*(.2+vis));
+  lampN=n;lampA=albedo.rgb;
   gl_FragColor=vec4(haze(c),1.);
  }`,true)
+// One square for the glow, drawn with the rider's own vertex shader so that
+// it follows the head through every lean and hook turn.
+const lampAt=[.005,1.39,-.01]
+const glow=new T.BufferGeometry()
+glow.setAttribute('position',new T.BufferAttribute(new Float32Array([...lampAt,...lampAt,...lampAt,...lampAt]),3))
+glow.setAttribute('normal',new T.BufferAttribute(new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0]),3))
+glow.setAttribute('tint',new T.BufferAttribute(new Uint8Array([0,0,0,3,0,0,0,3,0,0,0,3,0,0,0,3]),4))
+glow.setAttribute('joint',new T.BufferAttribute(new Uint8Array(4).fill(16),1))
+glow.setIndex([0,1,2,0,2,3])
+const lamp=new T.Mesh(glow,new T.ShaderMaterial({uniforms,vertexShader:riderVertex,fragmentShader:`
+ uniform float night,torch;
+ uniform vec3 torchAt,torchAim;
+ varying vec3 local;
+ void main(){
+  float d=dot(local.xy,local.xy);
+  // Dim from behind, where the head hides the lens.
+  float facing=.08+.92*smoothstep(-.8,.1,dot(normalize(cameraPosition-torchAt),torchAim));
+  float a=night*torch*facing*(exp(-d*70.)*1.8+exp(-d*8.)*.4)*(1.-smoothstep(.6,1.,d));
+  gl_FragColor=vec4(vec3(1.,.92,.76)*a,1.);
+ }`,transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+lamp.frustumCulled=false;lamp.renderOrder=9;lamp.visible=false
+scene.add(lamp)
+// A shimmer stands over each spice bloom, to find it by from a distance.
+const columns=new T.BufferGeometry()
+columns.setAttribute('position',new T.BufferAttribute(Float32Array.from({length:8*12},(_,i)=>[-1,0,0,1,0,0,1,1,0,-1,1,0][i%12]),3))
+columns.setAttribute('slot',new T.BufferAttribute(Float32Array.from({length:8*4},(_,i)=>i>>2),1))
+columns.setIndex(Array.from({length:8},(_,i)=>[0,1,2,0,2,3].map(k=>k+i*4)).flat())
+const beacons=new T.Mesh(columns,new T.ShaderMaterial({uniforms,vertexShader:common+`
+ uniform vec4 blooms[8];
+ attribute float slot;
+ varying vec3 local;
+ void main(){
+  vec4 bloom=blooms[int(slot)];
+  vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+  p=vec3(bloom.x,bloom.z,bloom.y);
+  float kind=floor(bloom.w),size=kind==1.?1.6:kind==2.?.55:1.;
+  local=vec3(position.xy,fract(bloom.w)/.9*(kind==1.?1.3:1.));v=vec3(0.,1.,0.);
+  p+=(right*position.x*1.7+vec3(0.,position.y*17.,0.))*size;
+  ${project}
+ }`,fragmentShader:common+`
+ varying vec3 local;
+ void main(){
+  float r=length(p-cameraPosition);
+  float a=local.z*(1.-smoothstep(0.,1.,abs(local.x)))*pow(1.-local.y,1.5)*(.5+.5*noise(vec2(local.x*2.5+slotless(),local.y*11.-clock*2.2)));
+  a*=(1.-smoothstep(150.,205.,r))*(1.-storm*smoothstep(8.,42.,r));
+  gl_FragColor=vec4(mix(vec3(.93,.33,.04),vec3(1.,.62,.22),night),a*mix(.62,.9,night));
+ }`.replace('slotless()','p.x*.3'),transparent:true,depthWrite:false}))
+beacons.frustumCulled=false;beacons.renderOrder=8
+scene.add(beacons)
+// Sand streaks across the lens in a storm.
+const gusts=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms,vertexShader:common+'void main(){p=v=vec3(0.);gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:common+`
+ uniform vec2 res;
+ uniform float drift;
+ void main(){
+  vec2 uv=gl_FragCoord.xy/res.y;
+  float a=0.;
+  for(int i=0;i<3;i++){
+   float s=1.+float(i)*.8;
+   a+=smoothstep(.58,.92,noise(uv*vec2(1.1,8.)*s+vec2(-drift*clock*(2.2+float(i)*1.3),clock*.25+float(i)*3.7)))/s;
+  }
+  gl_FragColor=vec4(mix(stormDay*1.22,stormNight*1.7,night),storm*min(1.,a)*.4);
+ }`,transparent:true,depthTest:false,depthWrite:false}))
+gusts.frustumCulled=false;gusts.renderOrder=20;gusts.visible=false
+scene.add(gusts)
 
 renderer.setRenderTarget(null)
-const updateSplash=createSplash(scene,field,renderer,mobile)
+const updateSplash=createSplash(scene,uniforms.field,renderer,mobile)
 updateSplash.uniforms.sun.value=sun
 const foes=createFoes(scene,{uniforms,common,shade,mobile,worm})
 renderer.compile(scene,cam)
@@ -505,7 +677,12 @@ function play(active){
  pause.querySelector('path').setAttribute('d',playing?'M2 1h3v12H2zm7 0h3v12H9z':'M2 1L13 7L2 13Z')
 }
 function reset(){
+ // Streets or sand, before the worm is set down on it.
+ const paved=level!==null&&!!levels[level].city
+ pave(paved)
+ uniforms.field.value=paved?flat:field;uniforms.city.value=paved?1:0
  sound.reset();ride.reset();choose(0);started=false;menu=false;jolt=0
+ storm.reset();blooms.reset();chaos.reset();showStorm()
  mission=level===null?null:new Mission(level,{terrain})
  foes.reset();hud.ride(mission);play(true)
  document.body.classList.remove('riding')
@@ -529,7 +706,8 @@ const hud=createHud({progress,start:enter,restart(){fillScreen();reset()},title}
 // Sound and screen effects for what just happened in the mission, by event
 // type. The level's stage in foes.js adds sand and debris.
 const cues={
- rise:['dive',.5,.8],score:['impact',1,.72],miss:['call',.6,.7],hurt:['impact',1.1,.55],
+ crush:['impact',1,1.05],fill:['dive',.28,1.5],honk:['call',.3,2.3],siren:['call',.8,1.7],
+ rise:['dive',.5,.8],thump:['impact',.26,.5],score:['impact',1,.72],miss:['call',.6,.7],hurt:['impact',1.1,.55],
  won:['call',.9,1],lost:['dive',1,.6],
  arrive:['launch',.45,1.35],swoop:['launch',.6,1.15],fire:['launch',.75,1.7],blast:['impact',1.05,.82],crash:['impact',.9,.62],
  rear:['call',1,.62],ridge:['dive',.6,.6],turn:['call',.55,.8],slam:['impact',1,.5],throe:['impact',.7,.6],fall:['impact',1.1,.45]
@@ -539,7 +717,7 @@ function react(event){
  foes.event(mission,event)
  if(cues[type])sound.shot(...cues[type])
  // Save at once, in case the player leaves before the results appear.
- if(type==='won')progress.record(mission)
+ if(type==='won'||(type==='lost'&&mission.level.endless))progress.record(mission)
  if(type==='score')jolt=.7
  if(type==='hurt')jolt=1
  if(type==='score'||type==='miss'||type==='hurt')hud.flash(type)
@@ -547,6 +725,134 @@ function react(event){
 function begin(){
  sound.unlock()
  if(!started){started=true;document.body.classList.add('riding')}
+}
+// The light is remembered: day, night, or a cycle through both as the ride
+// goes on. The torch only works away from plain day and starts switched off.
+const lightKey='crossing.night.v1',lights=['day','night','cycle']
+const lightNames={day:'Daylight',night:'Night',cycle:'Day and night cycle'}
+let lighting='day',torchOn=false
+try{
+ const saved=localStorage.getItem(lightKey)
+ lighting=lights.includes(saved)?saved:saved==='1'?'night':'day'
+}catch{} // Storage can be disabled for local files.
+function showNight(){
+ const night=$('#night'),torch=$('#torch'),next=lights[(lights.indexOf(lighting)+1)%lights.length]
+ night.dataset.light=lighting
+ night.setAttribute('aria-pressed',String(lighting!=='day'))
+ night.title=lightNames[lighting]+'. Switch to '+lightNames[next].toLowerCase()+' (N)'
+ night.setAttribute('aria-label',night.title)
+ torch.hidden=lighting==='day'
+ torch.setAttribute('aria-pressed',String(torchOn))
+ torch.title=torchOn?'Head torch off (T)':'Head torch on (T)'
+ torch.setAttribute('aria-label',torch.title)
+ dirty=true
+}
+function setLight(name){
+ lighting=name;if(name==='day')torchOn=false
+ try{localStorage.setItem(lightKey,name)}catch{}
+ showNight()
+}
+const nextLight=()=>setLight(lights[(lights.indexOf(lighting)+1)%lights.length])
+function setTorch(on){
+ if(lighting==='day')return
+ torchOn=on;showNight()
+}
+$('#night').onclick=nextLight
+$('#torch').onclick=()=>setTorch(!torchOn)
+showNight()
+// Storms roam a free ride by themselves. B calls one up or sends it away
+// anywhere, missions included.
+const storm=new Storm()
+function showStorm(){
+ const button=$('#storm')
+ if(button.getAttribute('aria-pressed')===String(storm.active))return
+ button.setAttribute('aria-pressed',String(storm.active))
+ button.title=storm.active?'Calm the sandstorm (B)':'Call a sandstorm (B)'
+ button.setAttribute('aria-label',button.title)
+}
+function toggleStorm(){
+ if(menu)return
+ storm.toggle(ride.heading);showStorm();dirty=true
+}
+$('#storm').onclick=toggleStorm
+// Spice blooms lie about a free ride and the deep desert. Each gives a rush
+// of speed. A blow throws the worm into the air as well.
+const blooms=new Blooms(),chaos=new Chaos({terrain})
+// Where the desert does as it likes: no goals, or the endless level.
+const roaming=()=>!mission||!!mission.level.endless
+const glare=$('#glare')
+function gather(){
+ const bloom=blooms.gather(ride)
+ if(!bloom)return
+ ride.surge=rush
+ if(mission)mission.encounter.points+=points.spice
+ sound.shot('call',.5,1.5);sound.shot('launch',.5,1.3)
+ if(!bloom.blow)return
+ if(!ride.flying)ride.launch(15)
+ jolt=1
+ foes.burst(bloom.x,bloom.z,2.2,false)
+ sound.shot('impact',1,.5);sound.shot('launch',.9,.6)
+}
+// Sound, sand and a shake for what the desert has just done.
+const shakes={
+ bolt:e=>{
+  sound.shot('impact',e.hit?1.2:.7,1.7);sound.shot('launch',.6,.45)
+  foes.burst(e.x,e.z,1.1,false)
+  if(e.hit)jolt=1
+  if(!calm.matches)glare.animate([{opacity:e.hit?.75:.4},{opacity:0}],{duration:320,easing:'ease-out'})
+ },
+ mire:()=>sound.shot('dive',.7,.6),
+ boom:e=>{sound.shot('impact',1.1,.34);foes.burst(e.x,e.z,1.6,false);jolt=Math.max(jolt,.6)},
+ breach:e=>{sound.shot('call',1,.62);sound.shot('dive',.8,.6);foes.burst(e.x,e.z,1.8,false)},
+ bite:e=>{sound.shot('impact',1.2,.5);foes.burst(e.x,e.z,1.5,false);jolt=1}
+}
+function placeBlooms(){
+ const wild=roaming()
+ const near=wild?blooms.near(ride.x,ride.z):[]
+ uniforms.blooms.value.forEach((slot,i)=>{
+  const bloom=near[i]
+  if(!bloom)return slot.set(0,0,0,0)
+  // A gathered one scatters over a second.
+  const left=bloom.taken===undefined?1:Math.max(0,1-(ride.time-bloom.taken)/1.1)
+  slot.set(bloom.x-ride.x,bloom.z-ride.z,terrain(bloom.x,bloom.z),(bloom.blow?1:bloom.small?2:0)+.9*left)
+ })
+ beacons.visible=wild
+ const patches=wild?patchesNear(ride.x,ride.z):[]
+ uniforms.marks.value.forEach((slot,i)=>{
+  const patch=patches[i]
+  if(patch)slot.set(patch.x-ride.x,patch.z-ride.z,patch.kind==='sink'?1:2,patch.radius)
+  else slot.set(0,0,0,0)
+ })
+}
+// The torch sits on the rider's forehead and points where the worm is
+// heading, a little below level. The head follows with a slight lag.
+const sunAt=sun.toArray()
+const ahead=new T.Vector3(),across=new T.Vector3(),above=new T.Vector3(),aim=new T.Vector3(),upward=new T.Vector3(0,1,0)
+let lit=performance.now()
+function lightTorch(){
+ const now=performance.now(),dt=Math.min(.1,(now-lit)/1000)
+ lit=now
+ const {night,torch,torchAt,torchAim}=uniforms
+ const fade=(uniform,goal,seconds)=>{
+  const step=dt/seconds,next=goal>uniform.value?Math.min(goal,uniform.value+step):Math.max(goal,uniform.value-step)
+  if(next!==uniform.value)dirty=true
+  uniform.value=next
+ }
+ // Start in the chosen light rather than fading on the first frame.
+ const goal=lighting==='day'?0:lighting==='night'?1:darkness(ride.time)
+ if(loading)night.value=goal
+ fade(night,goal,1.4);fade(torch,+(lighting!=='day'&&torchOn),.16)
+ lamp.visible=night.value*torch.value>0
+ uniforms.dusk.value=Math.sin(Math.PI*night.value)**2
+ uniforms.orb.value.fromArray(orbAt(sunAt,night.value))
+ if(!night.value)return
+ ahead.set(profile[4]-profile[36],profile[5]-profile[37],profile[6]-profile[38]).normalize()
+ across.crossVectors(ahead,upward).normalize()
+ above.crossVectors(across,ahead)
+ torchAt.value.set(profile[20]*.7+profile[24]*.3,profile[21]*.7+profile[25]*.3,profile[22]*.7+profile[26]*.3).addScaledVector(above,4.36).addScaledVector(ahead,.5)
+ aim.copy(ahead);aim.y-=.13;aim.normalize()
+ if(loading||!torch.value)torchAim.value.copy(aim)
+ else torchAim.value.lerp(aim,1-Math.exp(-9*dt)).normalize()
 }
 buttons.forEach((b,i)=>b.onclick=()=>choose(i))
 $('#view').onclick=()=>choose((mode+1)%views.length)
@@ -567,6 +873,9 @@ window.addEventListener('keydown',e=>{
   pendingHook=e.code==='KeyQ'?1:-1;begin();return
  }
  if(e.code==='KeyM'&&!e.repeat){sound.toggle();return}
+ if(e.code==='KeyN'&&!e.repeat){nextLight();return}
+ if(e.code==='KeyB'&&!e.repeat){toggleStorm();return}
+ if(e.code==='KeyT'&&!e.repeat){setTorch(!torchOn);return}
  if(e.target.matches('input[type=range]')&&!playing&&e.code.startsWith('Arrow'))return
  if(e.code in bindings){
   if(!playing&&e.target.matches('button'))return
@@ -645,6 +954,7 @@ function resize(){
  const budget=mobile?Math.sqrt(800000/(canvas.clientWidth*canvas.clientHeight)):Infinity
  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5,1920/canvas.clientWidth,budget))
  renderer.setSize(canvas.clientWidth,canvas.clientHeight,false)
+ renderer.getDrawingBufferSize(uniforms.res.value)
  hud.resize(canvas.clientWidth,canvas.clientHeight)
 }
 if(mobile)portrait.addEventListener('change',()=>{
@@ -660,7 +970,7 @@ new ResizeObserver(resize).observe(canvas);resize()
 
 // Touch the page only when a reading changes, sparing layout and paint.
 const readings={}
-for(const id of ['speed','meter','distance','heading','dial','state'])readings[id]={el:$('#'+id),value:null}
+for(const id of ['speed','meter','distance','heading','dial','state','spice'])readings[id]={el:$('#'+id),value:null}
 function show(id,value){
  const reading=readings[id]
  if(reading.value===value)return
@@ -673,7 +983,7 @@ function draw(dt){
  rig.update(ride.hook,ride.bank)
  uniforms.hookWeight.value=ride.hook.weight
  uniforms.hookSide.value=-ride.hook.side
- fillSpine(ride,profile);boundWorm()
+ fillSpine(ride,profile);boundWorm();lightTorch()
  uniforms.origin.value.set(ride.x,ride.z)
  uniforms.turn.value=ride.steer;uniforms.impact.value=ride.impact||0;uniforms.lift.value=ride.lift;uniforms.clock.value=ride.time
  updateSplash(ride,profile)
@@ -683,6 +993,16 @@ function draw(dt){
  uniforms.lightVP.value.multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)
  cameraRig.update(cam,ride,profile,mode,orbit,zoom,dt)
  const targets=foes.update(mission,ride,playing?dt:0)
+ placeBlooms();showStorm()
+ foes.world(roaming()?chaos:null,ride,playing?dt:0,!mission)
+ uniforms.storm.value=storm.strength*(.8+.2*storm.gust)
+ uniforms.wind.value.set(Math.sin(storm.angle),Math.cos(storm.angle))
+ gusts.visible=storm.strength>0
+ if(gusts.visible){
+  // How fast the sand crosses the lens, and which way.
+  const e=cam.matrixWorld.elements,side=Math.sin(storm.angle)*e[0]+Math.cos(storm.angle)*e[2]
+  uniforms.drift.value=(side<0?-1:1)*Math.max(.4,Math.abs(side))
+ }
  if(jolt>.01&&!calm.matches){
   // Only ever upwards, since the camera already keeps close to the sand.
   cam.position.y+=.22*jolt*(1+Math.sin(ride.time*43));cam.rotateZ(.012*jolt*Math.sin(ride.time*37))
@@ -692,12 +1012,13 @@ function draw(dt){
  if(mission)hud.update(mission,targets,cam)
  const speed=Math.round(ride.speed*3.6)
  show('speed',String(speed).padStart(2,'0'))
- show('meter','scaleX('+ride.speed/maxSpeed+')')
+ show('meter','scaleX('+Math.min(1,ride.speed/maxSpeed)+')')
+ show('spice',!roaming()||!blooms.count?'':'Spice '+blooms.count)
  show('distance',ride.distance<1000?Math.floor(ride.distance)+' m':(ride.distance/1000).toFixed(2)+' km')
  const deg=(Math.round(-ride.heading*180/Math.PI)%360+360)%360
  show('heading',['N','NE','E','SE','S','SW','W','NW'][Math.round(deg/45)%8]+'  '+String(deg).padStart(3,'0')+'°')
  show('dial','rotate('+ride.heading+'rad)')
- show('state',ride.hook.side?(ride.hook.side>0?'Hook left':'Hook right'):ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest')
+ show('state',ride.mire&&speed<20?'Quicksand':ride.surge>0&&!ride.hook.side?'Spice rush':storm.strength>.5&&!speed?'Sandstorm':ride.hook.side?(ride.hook.side>0?'Hook left':'Hook right'):ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest')
 }
 // Nothing can be drawn until the browser restores a lost context.
 let lost=false
@@ -713,6 +1034,10 @@ renderer.setAnimationLoop(now=>{
  if(blocked()||lost)return
  const dt=Math.max(0,Math.min(.08,(now-last)/1000));last=now
  if(playing&&dt>0){
+  // Only a free ride under way has storms of its own.
+  const wild=roaming()
+  storm.step(dt,ride.heading,wild&&(started||!!mission))
+  ;[ride.windX,ride.windZ]=storm.push
   if(mission){
    mission.advance(dt,ride,input())
    for(const event of mission.drain())react(event)
@@ -721,6 +1046,12 @@ renderer.setAnimationLoop(now=>{
     leave();hud.results(mission)
    }
   }else ride.advance(dt,input())
+  if(wild){
+   gather()
+   // Wild worms keep to a free ride. The deep desert has a rival of its own.
+   chaos.step(dt,ride,mission,storm.strength,!mission&&started)
+   for(const event of chaos.drain())shakes[event.type]?.(event)
+  }else ride.mire=0
   sound.update(ride,mode)
   if(!pointers.size&&ride.speed>0)orbit=T.MathUtils.damp(orbit,0,3.6,dt)
  }
@@ -728,4 +1059,4 @@ renderer.setAnimationLoop(now=>{
 })
 title()
 // The browser tests define this before the page loads. Nothing else does.
-window.duneTest?.({ride,get mission(){return mission}})
+window.duneTest?.({ride,storm,blooms,chaos,patchesNear,get mission(){return mission}})

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {Ride} from './ride.mjs'
 import {Mission} from './missions.mjs'
 import {terrain} from './desert.js'
-import {autopilot,hunter,slayer} from './autopilot.mjs'
+import {autopilot,hunter,slayer,evader} from './autopilot.mjs'
 import {missLimit,crossingLimit,cruising,band} from './enemies.mjs'
 
 const rates=[30,60,144]
@@ -368,5 +368,54 @@ for(let from=0;from<3;from+=.25)for(const hold of [.3,.45,.8,1.2]){
   m.advance(1/60,ride,{gas:true,left:on&&e.side>0,right:on&&e.side<0})
  }
  if(e.result==='strike')assert(e.ring>=band.from-1&&e.ring<=band.to+1,'struck ring '+e.ring)
+}
+// Level 4 can be won with every star, whichever way the line turns, and is
+// lost by standing still.
+for(const side of [.2,.7]){
+ const r=rates.map(fps=>run(3,fps,autopilot,()=>side)),m=same('thumpers',r,.35)
+ assert.equal(m.state,'won')
+ assert.equal(m.stars,3)
+ assert.equal(r[0].log.filter(e=>e.type==='score').length,6)
+ summary['thumpers '+side]=m.time
+}
+{
+ const m=same('thumpers idle',rates.map(fps=>run(3,fps,()=>({}))),.05)
+ assert.equal(m.state,'lost')
+ assert.equal(m.reason,'Two thumpers fell silent')
+}
+// A dive passes under a thumper without taking it.
+{
+ const ride=place({}),mission=new Mission(3,{terrain,random:()=>.7})
+ mission.advance(3,ride,{})
+ const foe=mission.encounter.foes[0]
+ Object.assign(ride,{x:foe.x,z:foe.z,charge:1})
+ mission.step(1/90,ride)
+ assert.equal(mission.hits,0)
+ ride.charge=0;ride.height=0
+ mission.step(1/90,ride)
+ assert.equal(mission.hits,1)
+}
+// Level 5 is won by turning away and diving in time, at any frame rate and
+// from either side. The chase differs from run to run, so only the result
+// has to match.
+for(const side of [.2,.7])for(const fps of rates){
+ const {mission:m,log}=run(4,fps,evader(),()=>side,200)
+ assert.equal(m.state,'won','guild '+fps)
+ assert.equal(m.stars,3,'guild stars '+fps)
+ assert.equal(log.filter(e=>e.type==='arrive').length,6)
+ summary['guild '+side+' '+fps]=m.time
+}
+// A slower rider still wins it, and a careless one loses the worm.
+assert.equal(run(4,60,evader(.6),()=>.7,200).mission.state,'won')
+for(const pilot of [()=>({}),()=>({gas:true}),()=>({gas:true,left:true})]){
+ const m=same('guild lost',rates.map(fps=>run(4,fps,pilot)),1.5)
+ assert.equal(m.state,'lost')
+ assert.equal(m.reason,'The Guild has taken the worm')
+}
+// Hiding under the sand neither wins nor loses.
+{
+ const m=run(4,60,()=>({gas:true,dive:true}),()=>.7,90).mission
+ assert.equal(m.state,'playing')
+ assert.equal(m.health,3)
 }
 console.log('Enemies passed',summary)

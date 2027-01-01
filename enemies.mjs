@@ -124,6 +124,78 @@ export class SpiceRun {
  }
 }
 
+// Level 4. Thumpers call from across the dunes, one at a time. Each falls
+// silent after a while, sooner for a short leg, and the worm has to reach it
+// on the surface before then. The legs turn left and right in a fixed order,
+// mirrored at random.
+export const thumperRadius=6.5,thumperBeat=1.1
+// Metres to the next one and the turn towards it, positive to the left.
+const legs=[{far:110,turn:.3},{far:135,turn:-1},{far:150,turn:1.25},{far:165,turn:-1.45},{far:150,turn:.9},{far:170,turn:-1.2}]
+// Seconds allowed: the leg at a steady pace, the turn, and some grace.
+const pace=16,grace=1.5,settleDown=.7
+export class Thumpers {
+ constructor({terrain,random}){
+  this.terrain=terrain
+  this.foes=[]
+  this.count=0;this.wait=0
+  this.side=random()<.5?-1:1
+ }
+ plant(ride){
+  const {far,turn}=legs[this.count%legs.length],a=ride.heading+this.side*turn
+  const x=ride.x+far*Math.sin(a),z=ride.z+far*Math.cos(a)
+  const foe={
+   kind:'thumper',id:this.count++,state:'calling',marked:true,top:10,
+   x,z,y:this.terrain(x,z),heading:a,pitch:0,roll:0,speed:0,
+   left:far/pace+1.5*Math.abs(turn)+grace,
+   age:0,buried:1,spent:0,beat:0,passed:false
+  }
+  this.foes.push(foe)
+  return foe
+ }
+ step(h,ride,mission){
+  for(const foe of this.foes)this[foe.state](foe,h,ride,mission)
+  this.foes=this.foes.filter(foe=>foe.state!=='gone')
+  if(mission.live&&!this.foes.some(foe=>foe.state==='calling')){
+   this.wait-=h
+   if(this.wait<=0)mission.emit('rise',this.plant(ride))
+  }
+ }
+ calling(foe,h,ride,mission){
+  const beats=Math.floor(foe.age/thumperBeat)
+  foe.age+=h
+  foe.buried=1-smooth(0,rise,foe.age)
+  foe.beat=foe.age/thumperBeat%1
+  if(Math.floor(foe.age/thumperBeat)>beats)mission.emit('thump',foe)
+  if(!mission.live)return
+  if(mission.state==='playing')foe.left-=h
+  if(Math.hypot(foe.x-ride.x,foe.z-ride.z)<thumperRadius){
+   if(!submerged(ride)&&ride.height<ramHeight){
+    mission.say(mission.hits+1<mission.level.goal?'Thumper taken. Listen for the next':'Thumper taken')
+    mission.score(foe)
+    return this.hush(foe)
+   }
+   if(!foe.passed)mission.say(submerged(ride)?'Too deep. Surface to take it':'Too high. Stay on the sand to take it')
+   foe.passed=true
+  }else foe.passed=false
+  if(foe.left<=0){
+   mission.say('A thumper fell silent')
+   mission.miss('Two thumpers fell silent',foe)
+   this.hush(foe)
+  }else if(foe.left<warn)mission.prompt='Falling silent in '+Math.ceil(foe.left)
+ }
+ hush(foe){
+  foe.state='silent';foe.marked=false;foe.age=0
+  this.wait=settleDown
+ }
+ // The hammer stops and the sand takes it back.
+ silent(foe,h){
+  foe.age+=h
+  foe.spent=smooth(0,.5,foe.age)
+  foe.buried=smooth(1.2,3.6,foe.age)
+  if(foe.age>3.6)foe.state='gone'
+ }
+}
+
 // Level 2. One ornithopter at a time holds station ahead of the worm and fires
 // at the place the worm is heading for, then sweeps in low ahead of it, where a
 // jump can bite it out of the air. A rocket hit sends it round for another run
@@ -823,5 +895,114 @@ export class OldOne {
   }
   wave.alpha=1-smooth(.25,.9,-wave.left)
   if(wave.alpha<=0||wave.t>5)wave.state='gone'
+ }
+}
+
+// Level 5. Guild navigators come for the worm in floating caskets, one and
+// then two at a time. A navigator sees a little way ahead, so its casket
+// flies for where the worm is about to be: holding a course gets it caught.
+// A casket that stays close over a worm on the surface takes hold of it. It
+// loses the worm under the sand and waits where it last saw it. Its hunt only
+// wears on while the worm is up, so hiding does not run down the clock.
+export const gripRadius=9.5,gripTime=1.5,podSpeed=22
+// Seconds of hunting before it gives up, how fast it turns, in radians a
+// second, and how far ahead it sees.
+const stamina=11,podTurn=1.05,foresight=1.6,hover=6
+const guildWaves=[1,1,2,2]
+export class Guild {
+ constructor({terrain,random}){
+  this.terrain=terrain;this.random=random
+  this.foes=[]
+  this.count=this.wave=this.turn=this.held=0
+  this.heading=null;this.wait=1
+ }
+ send(ride,slot,of){
+  // From ahead and to one side, or from both for a pair.
+  const side=of>1?(slot?-1:1):this.random()<.5?-1:1
+  const a=ride.heading+side*.75,far=75
+  const x=ride.x+far*Math.sin(a),z=ride.z+far*Math.cos(a)
+  const foe={
+   kind:'pod',id:this.count++,state:'arriving',marked:true,top:8,danger:false,
+   x,z,y:this.terrain(x,z)+34,heading:a+Math.PI,pitch:0,roll:0,speed:podSpeed,
+   // The second of a pair looks further ahead, to cut the worm off.
+   age:0,fuel:stamina,grip:0,lead:foresight*(slot?1.6:1),seenX:ride.x,seenZ:ride.z
+  }
+  this.foes.push(foe)
+  return foe
+ }
+ step(h,ride,mission){
+  if(this.heading===null)this.heading=ride.heading
+  this.turn=damp(this.turn,Math.max(-1.6,Math.min(1.6,(ride.heading-this.heading)/h)),12,h)
+  this.heading=ride.heading
+  for(const foe of this.foes)this[foe.state](foe,h,ride,mission)
+  this.foes=this.foes.filter(foe=>foe.state!=='gone')
+  if(mission.live&&!this.foes.some(foe=>foe.marked)&&guildWaves[this.wave]){
+   this.wait-=h
+   if(this.wait<=0){
+    const of=guildWaves[this.wave++]
+    for(let slot=0;slot<of;slot++)mission.emit('arrive',this.send(ride,slot,of))
+    mission.say(of>1?'Two navigators. They mean to cut you off':this.wave>1?'Another navigator':'A navigator has seen where you will be',3)
+    this.wait=2
+   }
+  }
+ }
+ // Fly towards a place, turning no faster than a casket can.
+ fly(foe,h,x,z,speed,height){
+  const want=wrap(Math.atan2(x-foe.x,z-foe.z)-foe.heading),far=Math.hypot(x-foe.x,z-foe.z)
+  const turn=Math.max(-podTurn*h,Math.min(podTurn*h,want))
+  foe.heading+=turn
+  foe.roll=damp(foe.roll,-.14*turn/h/podTurn,5,h)
+  // Slow down to settle over it.
+  foe.speed=damp(foe.speed,Math.min(speed,2+far*1.6),4,h)
+  foe.x+=Math.sin(foe.heading)*foe.speed*h
+  foe.z+=Math.cos(foe.heading)*foe.speed*h
+  foe.y=damp(foe.y,this.terrain(foe.x,foe.z)+height,2.2,h)
+ }
+ arriving(foe,h,ride){
+  foe.age+=h
+  const at=predict(ride,this.turn,foe.lead)
+  this.fly(foe,h,at.x,at.z,podSpeed,hover)
+  if(foe.age>1.6)foe.state='hunting'
+ }
+ hunting(foe,h,ride,mission){
+  foe.age+=h
+  const under=submerged(ride),far=Math.hypot(foe.x-ride.x,foe.z-ride.z)
+  if(!under){
+   // Look less far ahead as it closes in.
+   const at=predict(ride,this.turn,Math.min(foe.lead,far/podSpeed))
+   foe.seenX=at.x;foe.seenZ=at.z
+  }
+  this.fly(foe,h,foe.seenX,foe.seenZ,podSpeed,hover)
+  if(!mission.live){foe.danger=false;return}
+  const over=!under&&far<gripRadius&&ride.height<hover+2
+  foe.grip=Math.max(0,foe.grip+(over?h/gripTime:-h/.8))
+  foe.danger=foe.grip>0
+  if(over)this.held+=h
+  if(mission.state==='playing'&&!under)foe.fuel-=h
+  if(foe.grip>=1){
+   // Whether or not the blow counts, it has to come round again.
+   mission.hurt('The Guild has taken the worm',foe)
+   if(mission.live)mission.say('It had you. Break away sooner')
+   foe.state='recoiling';foe.age=0;foe.grip=0;foe.danger=false
+  }else if(foe.fuel<=0){
+   foe.state='leaving';foe.marked=false;foe.danger=false;foe.age=0;foe.grip=0
+   mission.say('A navigator lost the thread')
+   mission.score(foe)
+  }else if(foe.grip>0)mission.prompt='Break away. Turn hard or dive'
+ }
+ // It lifts off behind the worm and comes back.
+ recoiling(foe,h,ride){
+  foe.age+=h
+  const s=Math.sin(ride.heading),c=Math.cos(ride.heading)
+  this.fly(foe,h,ride.x-45*s,ride.z-45*c,podSpeed*.7,hover+9)
+  if(foe.age>2.6)foe.state='hunting'
+ }
+ leaving(foe,h){
+  foe.age+=h
+  foe.speed=damp(foe.speed,6,2,h)
+  foe.x+=Math.sin(foe.heading)*foe.speed*h
+  foe.z+=Math.cos(foe.heading)*foe.speed*h
+  foe.y+=(4+16*foe.age)*h
+  if(foe.age>3.2)foe.state='gone'
  }
 }

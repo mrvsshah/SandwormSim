@@ -1,4 +1,6 @@
-import {SpiceRun,Hunted,OldOne} from './enemies.mjs'
+import {SpiceRun,Hunted,OldOne,Thumpers,Guild} from './enemies.mjs'
+import {DeepDesert} from './deep.mjs'
+import {City} from './city.mjs'
 // Level data, the mission state machine and saved progress. No DOM, no Three.js.
 //
 // ready: false shows a level as coming soon and refuses to start it.
@@ -6,6 +8,8 @@ import {SpiceRun,Hunted,OldOne} from './enemies.mjs'
 // health: what the player can lose before the level is lost, with its HUD label.
 // outro: seconds before the results of a win, where the usual ones are too few.
 // par: the third star. The first is for winning, the second for full health.
+// endless: the level cannot be won. rank gives the seconds survived for
+// each star.
 export const levels=[
  {
   id:'spice',name:'Spice Run',ready:true,encounter:SpiceRun,
@@ -33,6 +37,41 @@ export const levels=[
   won:'The desert has one master',outro:4.8,
   flawless:'No damage taken',
   par:{name:'Won in 4 crossings',met:m=>m.encounter.count<=4}
+ },
+ {
+  id:'thumper',name:'Thumper Line',ready:true,encounter:Thumpers,
+  brief:'Reach 6 thumpers before they fall silent.',
+  task:'Reach the thumpers',goal:6,
+  health:2,healthName:'Misses left',
+  won:'The worm answers every call',
+  flawless:'No thumper fell silent',
+  par:{name:'Finished within 55 seconds',met:m=>m.time<=55}
+ },
+ {
+  id:'guild',name:'The Guild\'s Claim',ready:true,encounter:Guild,
+  brief:'Shake off 6 navigators who have come for your worm.',
+  task:'Shake off the navigators',goal:6,
+  health:3,healthName:'Health',
+  won:'The worm stays free',
+  flawless:'Never taken',
+  par:{name:'Held for under 3 seconds in all',met:m=>m.encounter.held<3}
+ },
+ {
+  // city: flat streets in place of the dunes.
+  id:'city',name:'Sandworm as your daily drive',ready:true,encounter:City,city:true,
+  brief:'Run 5 errands across town. Keep the sand tank filled.',
+  task:'Run the errands',goal:5,
+  health:3,healthName:'Licence points',
+  won:'Home at last',
+  flawless:'Kept a clean licence',
+  par:{name:'Kept the bill under $40,000',met:m=>m.encounter.bill<40000}
+ },
+ {
+  id:'deep',name:'Deep Desert',ready:true,encounter:DeepDesert,endless:true,
+  brief:'Everything the desert has, at random. Last as long as you can.',
+  task:'Deep desert',goal:0,
+  health:5,healthName:'Health',
+  rank:[60,120,180]
  }
 ]
 const intro=2.5,outro=2.4,immunity=1.5
@@ -58,8 +97,11 @@ export class Mission {
  get done(){return !this.live&&this.ending>=this.outro}
  // A level can take longer to show how it was won.
  get outro(){return this.state==='won'&&this.level.outro||outro}
- get stars(){return this.state==='won'?this.earned.filter(Boolean).length:0}
- get earned(){return [this.state==='won',this.health===this.level.health,this.level.par.met(this)]}
+ get stars(){return this.state==='won'||this.level.endless?this.earned.filter(Boolean).length:0}
+ get earned(){
+  if(this.level.endless)return this.level.rank.map(seconds=>this.time>=seconds)
+  return [this.state==='won',this.health===this.level.health,this.level.par.met(this)]
+ }
  get message(){return this.prompt||(this.noticeLeft>0?this.notice:'')}
  // Move the worm and its enemies in lockstep. These are the same substeps
  // Ride takes by itself, so riding feels no different in a mission.
@@ -85,17 +127,18 @@ export class Mission {
  }
  // The encounter reports through these. All of them stop counting at the end.
  say(text,seconds=2){this.notice=text;this.noticeLeft=seconds}
- emit(type,at){this.events.push({type,x:at?.x,y:at?.y,z:at?.z})}
+ // stage names the models an event belongs to, where a level mixes several.
+ emit(type,at,stage){this.events.push({type,x:at?.x,y:at?.y,z:at?.z,stage})}
  score(at){
   if(!this.live)return
   this.hits++;this.emit('score',at)
   if(this.hits>=this.level.goal)this.end('won',this.level.won)
  }
  // A blow to the worm. Returns false during the immunity after the last one.
- hurt(reason,at){
+ hurt(reason,at,stage){
   if(!this.live||this.safe>0)return false
   this.safe=immunity
-  this.emit('hurt',at);this.spend(reason)
+  this.emit('hurt',at,stage);this.spend(reason)
   return true
  }
  // Lose health without a blow, such as a target getting away.
@@ -123,16 +166,15 @@ export class Progress {
   this.storage=storage
   this.stars=this.load()
  }
- // Levels are won in order, so nothing counts after the first gap.
+ // Every level is open from the start, so each result counts by itself.
  load(){
   let stars=[]
   try{stars=JSON.parse(this.storage().getItem(progressKey)).stars}catch{} // Storage can be disabled for local files.
-  let open=Array.isArray(stars)
-  return levels.map((_,i)=>(open&&=[1,2,3].includes(stars[i]))?stars[i]:0)
+  const valid=Array.isArray(stars)
+  return levels.map((_,i)=>valid&&[1,2,3].includes(stars[i])?stars[i]:0)
  }
  status(i){
   if(!levels[i])return 'none'
-  if(i&&!this.stars[i-1])return 'locked'
   return levels[i].ready?'open':'soon'
  }
  record(mission){

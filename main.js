@@ -5,7 +5,7 @@ import {RideCamera,views} from './camera.js'
 import {Ride,maxSpeed} from './ride.mjs'
 // Seconds of extra speed from a spice bloom.
 const rush=4
-import {terrain,field,relief,bake} from './desert.js'
+import {terrain,field,relief,bake,level as flat,pave} from './desert.js'
 import {decode} from './bytes.js'
 import {unpack} from './pack.mjs'
 import {vertexNormals} from './normals.js'
@@ -13,7 +13,7 @@ import * as T from 'three'
 import { createSplash } from './splash.js'
 import {createFoes} from './foes.js'
 import {createHud} from './hud.js'
-import {Mission,Progress} from './missions.mjs'
+import {Mission,Progress,levels} from './missions.mjs'
 import {nightUniforms,nightShader} from './night.js'
 import {Storm,Blooms,darkness,orbAt} from './weather.mjs'
 import {Chaos,patchesNear} from './chaos.mjs'
@@ -60,7 +60,9 @@ const uniforms={
  // The whole number of the last is the size: 0 a bloom, 1 a blow, 2 a small one.
  blooms:{value:Array.from({length:8},()=>new T.Vector4())},
  // Quicksand and drum sand nearby: x, z, 1 or 2 for the kind, and the radius.
- marks:{value:Array.from({length:6},()=>new T.Vector4())}
+ marks:{value:Array.from({length:6},()=>new T.Vector4())},
+ // 1 where streets stand in for the sand.
+ city:{value:0}
 }
 const casters=new T.Scene()
 // Nothing in either scene has a transform of its own.
@@ -227,6 +229,7 @@ function buildGround(){
 }
 add(buildGround,common+`
 varying float lightMask;
+uniform float city;
 void main(){
  p=position;
  vec2 q=p.xz+origin;
@@ -234,7 +237,7 @@ void main(){
  p.y=terrain.r;lightMask=terrain.a;
  // Distant tiers are outside the playable near field and fade into the dust.
  float farField=smoothstep(78.,179.,length(p.xz));
- if(farField>0.)p.y+=farField*(4.+7.*noise(q*.017)+3.*noise(q*.042));
+ if(farField>0.)p.y+=(1.-city)*farField*(4.+7.*noise(q*.017)+3.*noise(q*.042));
  v=normalize(vec3(terrain.g,1.,terrain.b));
  if(dot(p.xz,p.xz)<1800.){
  vec2 w=wake(p.xz);
@@ -253,6 +256,7 @@ void main(){
 }`,common+shade+`
 varying float lightMask;
 uniform vec4 blooms[8],marks[6];
+uniform float city;
 void main(){
  vec2 q=p.xz+origin;
  float dist=length(cameraPosition-p);
@@ -267,7 +271,7 @@ void main(){
  float grit=hash(gl_FragCoord.xy);
  float lee=smoothstep(.17,.5,v.x);
  float pavement=1.-smoothstep(-3.,-.64,p.y);
- float textureStrength=(1.-.92*lee)*(1.-.82*pavement);
+ float textureStrength=(1.-.92*lee)*(1.-.82*pavement)*(1.-city);
  vec3 n=normalize(v+vec3(.163,0.,.032)*ripples*textureStrength);
  vec2 w=wake(p.xz);
  float speckle=noise(q*2.);
@@ -290,6 +294,33 @@ void main(){
  c+=.018*speckle+.013*ripples*textureStrength;
  c*=1.-.5*contact;
  c+=.029*(grit-.5)+.086*step(.997,grit)*max(light,0.)*mask;
+ vec3 street=vec3(0.);
+ if(city>.5){
+  // Streets every 72 metres: tarmac 18 wide, a pavement, and the block inside.
+  vec2 m=mod(q+36.,72.)-36.,a=abs(m);
+  float near=min(a.x,a.y),grain=.5*noise(q*7.)+.5*noise(q*1.3);
+  vec2 slab=fract(q/1.5);
+  vec3 paving=vec3(.47,.46,.44)*(.8+.2*step(.05,slab.x)*step(.05,slab.y))*(.88+.24*hash(floor(q/1.5)));
+  vec3 yard=vec3(.3,.3,.29)*(.8+.4*grain);
+  street=near<9.?vec3(.115,.115,.125)*(.75+.5*grain):near<12.?paving:yard;
+  // A pale kerb where the pavement starts.
+  street=mix(street,vec3(.6),step(abs(near-9.15),.15));
+  if(near<9.&&max(a.x,a.y)>9.){
+   bool north=a.x<9.;
+   float across=north?m.x:m.y,along=abs(north?m.y:m.x);
+   // Edge lines, a stop line, a crossing, and a yellow line down the middle.
+   float white=step(abs(abs(across)-8.3),.09)*step(14.,along);
+   white+=step(abs(along-13.2),.3)*step(abs(across),8.2);
+   white+=step(abs(along-11.),1.1)*step(fract(across/1.5),.5)*step(abs(across),8.2);
+   white+=step(abs(abs(across)-4.5),.07)*step(.5,fract(along/6.))*step(15.,along)*0.;
+   street=mix(street,vec3(.8,.62,.13),step(abs(abs(across)-.2),.09)*step(14.,along)*(.7+.3*grain));
+   street=mix(street,vec3(.82),min(white,1.)*(.65+.35*grain));
+  }
+  // Sand spills where the worm lies.
+  float spill=(1.-smoothstep(3.,5.6,abs(w.x)+speckle))*smoothstep(-1.,3.,w.y)*(1.-smoothstep(30.,52.,w.y));
+  street=mix(street,vec3(.62,.49,.33)*(.8+.4*speckle),.8*spill);
+  c=street*(vec3(.47,.46,.46)+vec3(1.2,1.02,.74)*pow(max(0.,light),.59)*mask)*(1.-.5*contact);
+ }
  if(storm>0.){
   // Sheets of sand race over the ground with the wind.
   vec2 blown=q-wind*clock*17.,lane=vec2(dot(blown,wind),dot(blown,vec2(-wind.y,wind.x)));
@@ -297,6 +328,7 @@ void main(){
   c+=storm*vec3(.2,.16,.105)*smoothstep(.28,.62,sheet)*(.35+.65*max(light,0.));
  }
  lampN=n;lampA=(base+vec3(.6,.47,.31))*(1.-.4*contact)*(.9+.2*speckle+.1*ripples*textureStrength);
+ if(city>.5)lampA=street*1.6;
  // Quicksand lies smooth and dull, in slow rings. Drum sand is pale and
  // tightly rippled. Neither stands out until the worm is nearly on it.
  for(int i=0;i<6;i++){
@@ -595,7 +627,7 @@ gusts.frustumCulled=false;gusts.renderOrder=20;gusts.visible=false
 scene.add(gusts)
 
 renderer.setRenderTarget(null)
-const updateSplash=createSplash(scene,field,renderer,mobile)
+const updateSplash=createSplash(scene,uniforms.field,renderer,mobile)
 updateSplash.uniforms.sun.value=sun
 const foes=createFoes(scene,{uniforms,common,shade,mobile,worm})
 renderer.compile(scene,cam)
@@ -645,6 +677,10 @@ function play(active){
  pause.querySelector('path').setAttribute('d',playing?'M2 1h3v12H2zm7 0h3v12H9z':'M2 1L13 7L2 13Z')
 }
 function reset(){
+ // Streets or sand, before the worm is set down on it.
+ const paved=level!==null&&!!levels[level].city
+ pave(paved)
+ uniforms.field.value=paved?flat:field;uniforms.city.value=paved?1:0
  sound.reset();ride.reset();choose(0);started=false;menu=false;jolt=0
  storm.reset();blooms.reset();chaos.reset();showStorm()
  mission=level===null?null:new Mission(level,{terrain})
@@ -670,6 +706,7 @@ const hud=createHud({progress,start:enter,restart(){fillScreen();reset()},title}
 // Sound and screen effects for what just happened in the mission, by event
 // type. The level's stage in foes.js adds sand and debris.
 const cues={
+ crush:['impact',1,1.05],fill:['dive',.28,1.5],honk:['call',.3,2.3],siren:['call',.8,1.7],
  rise:['dive',.5,.8],thump:['impact',.26,.5],score:['impact',1,.72],miss:['call',.6,.7],hurt:['impact',1.1,.55],
  won:['call',.9,1],lost:['dive',1,.6],
  arrive:['launch',.45,1.35],swoop:['launch',.6,1.15],fire:['launch',.75,1.7],blast:['impact',1.05,.82],crash:['impact',.9,.62],

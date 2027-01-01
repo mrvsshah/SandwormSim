@@ -1,5 +1,6 @@
 import {SpiceRun,Hunted,OldOne,Thumpers,Guild} from './enemies.mjs'
 import {DeepDesert} from './deep.mjs'
+import {City} from './city.mjs'
 // Level data, the mission state machine and saved progress. No DOM, no Three.js.
 //
 // ready: false shows a level as coming soon and refuses to start it.
@@ -54,6 +55,16 @@ export const levels=[
   won:'The worm stays free',
   flawless:'Never taken',
   par:{name:'Held for under 3 seconds in all',met:m=>m.encounter.held<3}
+ },
+ {
+  // city: flat streets in place of the dunes.
+  id:'city',name:'Sandworm as your daily drive',ready:true,encounter:City,city:true,
+  brief:'Run 5 errands across town. Keep the sand tank filled.',
+  task:'Run the errands',goal:5,
+  health:3,healthName:'Licence points',
+  won:'Home at last',
+  flawless:'Kept a clean licence',
+  par:{name:'Kept the bill under $40,000',met:m=>m.encounter.bill<40000}
  },
  {
   id:'deep',name:'Deep Desert',ready:true,encounter:DeepDesert,endless:true,

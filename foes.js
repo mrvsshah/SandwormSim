@@ -2,6 +2,7 @@ import * as T from 'three'
 import {terrain} from './desert.js'
 import {warn,blastRadius,band,gripRadius} from './enemies.mjs'
 import {boltWarning,boltRadius,boltFlash} from './chaos.mjs'
+import {createTown} from './town.js'
 import {createHarvester} from './harvester.js'
 import {createThopter} from './thopter.js'
 import {createRival} from './rival.js'
@@ -194,7 +195,37 @@ function guildStage({scene,kit,burst}){
  }}
 }
 // One entry per level, by level id.
-const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage,thumper:thumperStage,guild:guildStage}
+function cityStage({scene,kit,burst}){
+ const town=createTown(kit)
+ scene.add(town.object)
+ // Where to park, where to fill up, and the ring a patrol car closes.
+ const marks=pool(scene,2,()=>({ring:createRing(kit,{color:[.55,.82,1]}),hold:createRing(kit,{color:[1,.86,.45]})}))
+ const grips=pool(scene,3,()=>({ring:createRing(kit,{color:[1,.22,.16]})}))
+ const reset=()=>{town.object.visible=false;marks.reset();grips.reset()}
+ const sample={
+  blocks:[{x:0,z:40,w:20,d:20,h:20,seed:.4,kind:0}],pumps:[{x:0,z:30,stock:1}],
+  signals:[{x:5,z:30,heading:0,state:2}],cars:[{x:3,z:30,heading:0,flat:0,paint:.3,patrol:true,hold:.5}],
+  stop:{x:0,z:30,hold:.3,visible:true},shop:{x:0,z:30,fill:.5,visible:true}
+ }
+ const dust={crush:.9,crash:1.5,score:.8}
+ return {reset,sample,event({type,x,z}){
+  if(dust[type])burst(x,z,dust[type],type!=='score')
+ },update(city,ride,dt){
+  town.object.visible=true
+  town.update(city,ride)
+  marks.update([city.stop,city.shop].filter(mark=>mark.visible),({ring,hold},mark)=>{
+   const x=mark.x-ride.x,z=mark.z-ride.z,pump=mark===city.shop
+   ring.object.visible=hold.object.visible=true
+   ring.update({x,z,radius:pump?14:13,width:1.1,progress:1,alpha:pump?.55:.9},dt)
+   hold.update({x,z,radius:pump?12:11,width:1.6,progress:pump?mark.fill:Math.min(1,mark.hold/.6),alpha:.9},dt)
+  })
+  grips.update(city.cars.filter(car=>car.patrol&&car.hold>0),({ring},car)=>{
+   ring.object.visible=true
+   ring.update({x:car.x-ride.x,z:car.z-ride.z,radius:6,width:1.4,progress:car.hold,alpha:.95},dt)
+  })
+ }}
+}
+const stages={spice:spiceStage,hunted:huntedStage,rival:rivalStage,thumper:thumperStage,guild:guildStage,city:cityStage}
 
 export function createFoes(scene,kit){
  const bursts=Array.from({length:6},()=>createBurst(kit))

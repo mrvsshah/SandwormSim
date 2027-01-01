@@ -343,7 +343,7 @@ export function createSplash(scene,field,renderer,mobile=false){
   origin:{value:new T.Vector2()},velocity:{value:new T.Vector2()},clock:{value:0},rowPhase:{value:0},res:{value:new T.Vector2(1920,1080)},
   sun:{value:new T.Vector3(-.84,.45,-.46).normalize()},
   hookTrail:{value:new T.Vector3()},
-  body:{value:body},ground:{value:field},cloud:{value:cloudTexture(rand)},
+  body:{value:body},ground:field,cloud:{value:cloudTexture(rand)},
   ...nightUniforms
  }
  const viewport=new T.Vector4()

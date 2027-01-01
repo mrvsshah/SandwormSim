@@ -133,7 +133,7 @@ export function createHud({progress,start,restart,title}){
    $('#outcome').textContent=endless?'Survived '+clock(mission.time):won?level.won:mission.reason
    $('#rating').textContent=won?stars(mission.stars):''
    $('#rating').setAttribute('aria-label',won?mission.stars+' of 3 stars':'')
-   $('#tally').textContent=endless?mission.encounter.points+' points':mission.hits+' of '+level.goal+' · '+clock(mission.time)
+   $('#tally').textContent=endless?mission.encounter.points+' points':mission.hits+' of '+level.goal+' · '+clock(mission.time)+(mission.encounter.summary?' · '+mission.encounter.summary():'')
    const names=endless?level.rank.map(seconds=>'Survived '+seconds/60+(seconds>60?' minutes':' minute')):['Level won',level.flawless,level.par.name],earned=mission.earned
    $('#earned').replaceChildren(...names.map((name,i)=>{
     const item=document.createElement('li')
